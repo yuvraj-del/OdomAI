@@ -1,5 +1,7 @@
 # OdomAI
 
+[![Tests](https://github.com/yuvraj-del/OdomAI/actions/workflows/tests.yml/badge.svg)](https://github.com/yuvraj-del/OdomAI/actions/workflows/tests.yml)
+
 **Tells anyone buying or selling a used car what it is worth, from six details.** [Try it live](https://odomai.onrender.com) (free hosting, so the first visit can take about a minute to wake up).
 
 ![OdomAI pricing a 2015 Toyota Camry](docs/demo.gif)

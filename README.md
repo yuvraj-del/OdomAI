@@ -1,22 +1,47 @@
 # OdomAI
 
-**Beyond the odometer. Know your car's true value.**
+**Tells anyone buying or selling a used car what it is worth, from six details.** [Try it live](https://odomai.onrender.com) (free hosting, so the first visit can take about a minute to wake up).
 
-An end-to-end machine learning product: raw used-car listings go in one end, and a live web app that prices any car in seconds comes out the other. I cleaned the data with pandas, trained and evaluated an XGBoost model, served it through a Flask API, built a React front end, and stored each visitor's history in PostgreSQL.
+![OdomAI pricing a 2015 Toyota Camry](docs/demo.gif)
 
-[![Live demo](https://img.shields.io/badge/live%20demo-odomai.onrender.com-534AB7?style=for-the-badge)](https://odomai.onrender.com)
+**54% lower error than guessing each model's median price** ($2,949 vs. $6,432 mean absolute error on 20,000 held-out listings).
+
+## How it works
+
+1. **Clean:** pandas and a regex pipeline turn messy Craigslist ads into 100,000 listings across 830 models.
+2. **Train:** XGBoost learns log-price from make, model, age, mileage, fuel and transmission. The data is split before target encoding, so no test prices leak into the features.
+3. **Serve:** a Flask API validates the input, runs the model and applies pricing rules on top.
+4. **Show:** a React page displays the price and a rule-based confidence score. PostgreSQL keeps each visitor's history.
+
+**Stack:** Python, pandas, scikit-learn, XGBoost, Flask, PostgreSQL, React
+
+## Run it locally
+
+Requires Python 3.12.
+
+```bash
+git clone https://github.com/yuvraj-del/OdomAI.git
+cd OdomAI
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r config/requirements.txt
+python -m backend.app
+```
+
+Open **http://localhost:5000**. Predictions work right away.
+
+To enable saved history, create a `.env` file in the project root with a PostgreSQL connection string:
+
+```text
+DATABASE_URL=postgresql://user:password@localhost:5432/odomai
+```
 
 
-![OdomAI screenshot](OdomAI_SS.png)
-
-![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
-![Flask](https://img.shields.io/badge/Flask-3.1-000000?logo=flask&logoColor=white)
-![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-SQL-4169E1?logo=postgresql&logoColor=white)
-![XGBoost](https://img.shields.io/badge/XGBoost-model-EB5E28)
-![pandas](https://img.shields.io/badge/pandas-data-150458?logo=pandas&logoColor=white)
+Run the tests with `python -m unittest discover -s tests -v`.
 
 ---
+
+# Details
 
 ## Results at a glance
 
@@ -191,29 +216,6 @@ python -m unittest discover -s tests -v
 ```
 
 The suite covers the luxury-brand normalization, whole-word model matching, the progressive price curve, and the confidence score's behavior: it falls with age and mileage, is lower for cars newer than the data and for rare models, and always stays within its limits.
-
----
-
-## Run it locally
-
-Requires Python 3.12.
-
-```bash
-git clone https://github.com/yuvraj-del/OdomAI.git
-cd OdomAI
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r config/requirements.txt
-python -m backend.app
-```
-
-Open **http://localhost:5000**. Predictions work right away.
-
-To enable saved history, create a `.env` file in the project root with a PostgreSQL connection string:
-
-```text
-DATABASE_URL=postgresql://user:password@localhost:5432/odomai
-```
 
 ---
 

@@ -55,8 +55,8 @@ Accuracy figures are for 20,000 held-out listings. The app shows the model's est
 | **Typical error** | **$2,949** mean absolute error, **16%** median error on 20,000 held-out listings |
 | **Explained variance** | **R² = 0.82** |
 | **vs. a naive baseline** | Predicting each model's median price gives $6,432 MAE, so the model **cuts the error by 54%** |
-| **Stability** | 5-fold cross-validation, target encoder refit inside each fold: MAE **$2,927 ± 28**, R² 0.824 ± 0.009 |
-| **Tests** | 8 unit tests covering brand aliases, the prediction endpoint and the confidence score |
+| **Stability** | 5-fold cross-validation, target encoder refit inside each fold: MAE **$2,942 ± 20**, R² 0.822 ± 0.004 |
+| **Tests** | 14 unit tests covering data cleaning, brand aliases, the prediction endpoint and the confidence score |
 
 ---
 
@@ -101,7 +101,7 @@ The training data comes from the public Kaggle [Used Cars Dataset](https://www.k
 - Kept only listings with all seven needed fields, with prices of $1k-$120k, 1k-300k miles, and model years 1995 and later.
 - Lower-cased and trimmed all text, and removed motorcycle listings (Harley-Davidson).
 - Re-assigned iconic models (Camry, Civic, F-150, Wrangler, ...) that were filed under the wrong manufacturer.
-- Standardized model names with an ordered regex pipeline, so variants like `f150`, `f 150` and `F-150 XLT 4x4` collapse into one model, and body-style and drivetrain words are stripped.
+- Standardized model names with an ordered regex pipeline, so variants like `f150`, `f 150` and `F-150 4x4` collapse into one model, and body-style and drivetrain words are stripped.
 - Removed duplicates and models with fewer than 30 listings, so every model has enough examples for stable statistics, then sampled 100k rows with a fixed seed.
 
 ### Features and design choices
@@ -130,6 +130,17 @@ Overall numbers are in the table at the top. Breaking the held-out results down 
 | Cars priced under $5k | 40% | 26.4% |
 
 It is weakest at the extremes: very cheap cars, where a small dollar miss is a large percentage, and very old cars.
+
+### Reproduce it
+
+```bash
+python -m training.train                                 # train and evaluate, writes nothing
+python -m training.train --raw path/to/vehicles.csv      # rebuild the clean data from the Kaggle file first
+```
+
+Add `--save` to replace the files in `models/` that the app loads. Rebuilding from the Kaggle file gives exactly the committed `vehicles_clean.csv`.
+
+The script reports $2,953 MAE against $2,949 for the deployed model. XGBoost's row sampling depends on the number of CPU threads, and the deployed model was trained before the script fixed that at one. Changing only the thread count moved MAE between about $2,946 and $2,967, so treat gains of that size as noise.
 
 ---
 
@@ -214,7 +225,7 @@ A responsive React 18 single-page app (loaded from a CDN, no build step):
 python -m unittest discover -s tests -v
 ```
 
-The suite covers brand-alias normalization, that `/predict` returns the model's estimate unadjusted, and the confidence score's behavior: it falls with age and mileage, is lower for cars newer than the data and for rare models, and always stays within its limits.
+The suite covers the data-cleaning rules, that training and the app build features the same way, brand-alias normalization, that `/predict` returns the model's estimate unadjusted, and the confidence score's behavior: it falls with age and mileage, is lower for cars newer than the data and for rare models, and always stays within its limits.
 
 ---
 
@@ -234,7 +245,10 @@ OdomAI/
 │   ├── model_columns.pkl     # feature order the model expects
 │   └── vehicles_clean.csv    # cleaned dataset (catalog for dropdowns and model counts)
 ├── tests/
-│   └── test_app_logic.py
+│   ├── test_app_logic.py
+│   └── test_training.py
+├── training/
+│   └── train.py          # data cleaning, training and evaluation
 └── config/
     ├── requirements.txt
     └── runtime.txt

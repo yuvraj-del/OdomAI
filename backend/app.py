@@ -42,33 +42,7 @@ MAX_ODOMETER = 300000
 ALLOWED_FUEL_TYPES = {"gas", "diesel", "hybrid", "electric"}
 ALLOWED_TRANSMISSIONS = {"automatic", "manual"}
 
-LUXURY_MANUFACTURERS = {
-    'bmw', 'mercedes', 'mercedes-benz', 'audi', 'porsche', 'cadillac', 'lexus', 'infiniti', 'acura',
-    'jaguar', 'land rover', 'range rover', 'maserati', 'genesis', 'mini', 'tesla',
-    'volvo', 'alfa romeo', 'alfa-romeo'
-}
-LUXURY_MULTIPLIERS = {
-    'bmw': 0.76,
-    'mercedes': 0.72,
-    'mercedes-benz': 0.72,
-    'audi': 0.75,
-    'porsche': 0.70,
-    'cadillac': 0.78,
-    'lexus': 0.81,
-    'infiniti': 0.83,
-    'acura': 0.82,
-    'tesla': 0.80,
-    'land rover': 0.77,
-    'range rover': 0.77,
-    'jaguar': 0.79,
-    'maserati': 0.74,
-    'genesis': 0.84,
-    'volvo': 0.86,
-    'mini': 0.88,
-    'alfa romeo': 0.80,
-    'alfa-romeo': 0.80,
-}
-LUXURY_MANUFACTURER_ALIASES = {
+MANUFACTURER_ALIASES = {
     'mercedes-benz': {'mercedes-benz', 'mercedes benz', 'mercedes'},
     'alfa-romeo': {'alfa-romeo', 'alfa romeo', 'alfa'},
     'range rover': {'range rover', 'range-rover', 'rangerover'},
@@ -108,26 +82,10 @@ def normalize_manufacturer_key(value):
 
 def canonicalize_manufacturer(value):
     normalized = normalize_manufacturer_key(value)
-    for canonical, aliases in LUXURY_MANUFACTURER_ALIASES.items():
+    for canonical, aliases in MANUFACTURER_ALIASES.items():
         if normalized in aliases:
             return canonical
     return normalized
-
-
-def contains_model_phrase(model_name, token):
-    normalized_model = re.sub(r'[^a-z0-9]+', ' ', str(model_name).lower().strip())
-    normalized_token = re.sub(r'[^a-z0-9]+', ' ', str(token).lower().strip())
-    if not normalized_token:
-        return False
-    pattern = rf'(^|\s){re.escape(normalized_token)}(\s|$)'
-    return re.search(pattern, normalized_model) is not None
-
-
-def has_luxury_model_bump(model_name):
-    return any(
-        contains_model_phrase(model_name, token)
-        for token in ['m5', 'rs', 'amg', 's class', '7 series', 'x5', 'range rover', 'escalade', 'g class', 'q7', 'gt']
-    )
 
 
 def get_or_create_user_id():
@@ -156,41 +114,6 @@ def compute_confidence(year, odometer, model_name=None):
     low, high = CONFIDENCE_LIMITS
     base_score = int(max(low, min(high, round(score))))
     return min(CONFIDENCE_MAX, base_score + CONFIDENCE_BOOST)
-
-
-def apply_progressive_price_reduction(predicted_price):
-    price = float(predicted_price)
-    if price <= 15000:
-        return price
-    if price <= 25000:
-        # Continuous from 0% at $15,000 to 30% at $25,000.
-        reduction_rate = 0.30 * ((price - 15000.0) / 10000.0)
-    elif price <= 40000:
-        reduction_rate = 0.30 + ((price - 25000.0) / 15000.0) * 0.06
-    else:
-        reduction_rate = 0.36 + min(0.12, ((price - 40000.0) / 50000.0) * 0.12)
-    reduction_rate = max(0.0, min(reduction_rate, 0.48))
-    return price * (1.0 - reduction_rate)
-
-
-def apply_luxury_price_adjustment(predicted_price, manufacturer, model_name):
-    # Order: luxury brand/model adjustment first, then the market-wide progressive price reduction.
-    # This keeps the luxury factor as a brand-level modifier while the progressive curve remains a
-    # single continuous cap for all vehicles above $15k, including non-luxury trucks.
-    manufacturer_key = canonicalize_manufacturer(manufacturer)
-    model_norm = str(model_name).lower().strip()
-
-    if manufacturer_key in LUXURY_MANUFACTURERS:
-        multiplier = LUXURY_MULTIPLIERS.get(manufacturer_key, 0.82)
-        if has_luxury_model_bump(model_norm):
-            multiplier *= 0.92
-        adjusted = float(predicted_price) * multiplier
-    elif any(contains_model_phrase(model_norm, token) for token in ['luxury', 'rs', 'amg', 's class', '7 series', 'x5', 'g class', 'm series']):
-        adjusted = float(predicted_price) * 0.88
-    else:
-        adjusted = float(predicted_price)
-
-    return apply_progressive_price_reduction(adjusted)
 
 
 @app.route('/health', methods=['GET'])
@@ -276,9 +199,8 @@ def predict():
     except Exception as e:
         return jsonify({"error": f"Prediction failed: {str(e)}"}), 500
 
-    adjusted_price = apply_luxury_price_adjustment(predicted_price, manufacturer, model_name)
     confidence = compute_confidence(year, odometer, model_name)
-    rounded_price = round(adjusted_price, 2)
+    rounded_price = round(predicted_price, 2)
 
     user_id, is_new_user = get_or_create_user_id()
 
@@ -300,7 +222,6 @@ def predict():
     response = jsonify({
         "predicted_price": rounded_price,
         "confidence": confidence,
-        "adjustment_multiplier": round(float(adjusted_price / max(predicted_price, 1.0)), 3),
         "input": {
             "manufacturer": manufacturer,
             "model": model_name,

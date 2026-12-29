@@ -1,5 +1,6 @@
 import unittest
 from unittest import mock
+import numpy as np
 from backend import app as app_module
 from backend.app import (
     CONFIDENCE_BOOST,
@@ -7,37 +8,28 @@ from backend.app import (
     CONFIDENCE_MAX,
     MODEL_LISTING_COUNTS,
     RARE_MODEL_MAX_LISTINGS,
-    apply_luxury_price_adjustment,
+    canonicalize_manufacturer,
     compute_confidence,
 )
 
 
 class AppLogicRegressionTests(unittest.TestCase):
-    def test_luxury_brand_normalization_for_mercedes_and_alfa(self):
-        self.assertAlmostEqual(
-            apply_luxury_price_adjustment(10000, 'mercedes', 'c class'),
-            7200,
-            places=2,
-        )
-        self.assertAlmostEqual(
-            apply_luxury_price_adjustment(10000, 'mercedes-benz', 'c class'),
-            7200,
-            places=2,
-        )
-        self.assertAlmostEqual(
-            apply_luxury_price_adjustment(10000, 'alfa romeo', 'giulia'),
-            8000,
-            places=2,
-        )
-        self.assertAlmostEqual(
-            apply_luxury_price_adjustment(10000, 'alfa-romeo', 'giulia'),
-            8000,
-            places=2,
-        )
+    def test_manufacturer_aliases_resolve_to_one_brand(self):
+        for value in ['Mercedes Benz', 'mercedes-benz', 'mercedes']:
+            self.assertEqual(canonicalize_manufacturer(value), 'mercedes-benz')
+        for value in ['Alfa Romeo', 'alfa-romeo', 'alfa']:
+            self.assertEqual(canonicalize_manufacturer(value), 'alfa-romeo')
 
-    def test_rs_match_is_whole_token_only(self):
-        self.assertEqual(apply_luxury_price_adjustment(10000, 'nissan', 'versa'), 10000.0)
-        self.assertEqual(apply_luxury_price_adjustment(10000, 'nissan', 'traverse'), 10000.0)
+    def test_predict_returns_the_model_estimate_unadjusted(self):
+        car = {'manufacturer': 'bmw', 'model': 'x5', 'fuel': 'gas',
+               'transmission': 'automatic', 'year': 2016, 'odometer': 70000}
+        with mock.patch.object(app_module.model, 'predict', return_value=np.log1p([40000.0])), \
+                mock.patch.object(app_module, 'create_user_if_new'), \
+                mock.patch.object(app_module, 'save_car') as save_car:
+            response = app_module.app.test_client().post('/predict', json=car)
+        self.assertEqual(response.status_code, 200)
+        self.assertAlmostEqual(response.get_json()['predicted_price'], 40000.0, places=2)
+        self.assertAlmostEqual(save_car.call_args.kwargs['predicted_price'], 40000.0, places=2)
 
     def test_confidence_falls_with_age_and_mileage(self):
         self.assertGreater(compute_confidence(2020, 30000), compute_confidence(2012, 120000))
@@ -68,12 +60,6 @@ class AppLogicRegressionTests(unittest.TestCase):
         # With today's constants no car reaches the cap (the best base score is about 78), so raise the boost to test it.
         with mock.patch.object(app_module, "CONFIDENCE_BOOST", 40):
             self.assertEqual(compute_confidence(2020, 30000), CONFIDENCE_MAX)
-
-    def test_progressive_price_reducer_hits_target_ranges(self):
-        self.assertAlmostEqual(apply_luxury_price_adjustment(15000, 'toyota', 'corolla'), 15000.0, places=2)
-        self.assertGreater(apply_luxury_price_adjustment(15001, 'toyota', 'corolla'), 15000.0)
-        self.assertAlmostEqual(apply_luxury_price_adjustment(20000, 'toyota', 'corolla'), 17000.0, places=1)
-        self.assertAlmostEqual(apply_luxury_price_adjustment(40000, 'toyota', 'corolla'), 25600.0, places=1)
 
 
 if __name__ == '__main__':

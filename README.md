@@ -12,7 +12,7 @@
 
 1. **Clean:** pandas and a regex pipeline turn messy Craigslist ads into 100,000 listings across 830 models.
 2. **Train:** XGBoost learns log-price from make, model, age, mileage, fuel and transmission. The data is split before target encoding, so no test prices leak into the features.
-3. **Serve:** a Flask API validates the input, runs the model and applies pricing rules on top.
+3. **Serve:** a Flask API validates the input and runs the model.
 4. **Show:** a React page displays the price and a rule-based confidence score. PostgreSQL keeps each visitor's history.
 
 **Stack:** Python, pandas, scikit-learn, XGBoost, Flask, PostgreSQL, React
@@ -47,7 +47,7 @@ Run the tests with `python -m unittest discover -s tests -v`.
 
 ## Results at a glance
 
-Accuracy figures are for the raw model on 20,000 held-out listings, before the app's pricing rules (see [The API](#the-api)).
+Accuracy figures are for 20,000 held-out listings. The app shows the model's estimate directly, with no adjustment on top.
 
 | | |
 |---|---|
@@ -56,7 +56,7 @@ Accuracy figures are for the raw model on 20,000 held-out listings, before the a
 | **Explained variance** | **R² = 0.82** |
 | **vs. a naive baseline** | Predicting each model's median price gives $6,432 MAE, so the model **cuts the error by 54%** |
 | **Stability** | 5-fold cross-validation, target encoder refit inside each fold: MAE **$2,927 ± 28**, R² 0.824 ± 0.009 |
-| **Tests** | 9 unit tests covering the pricing rules and confidence score |
+| **Tests** | 8 unit tests covering brand aliases, the prediction endpoint and the confidence score |
 
 ---
 
@@ -66,7 +66,7 @@ Accuracy figures are for the raw model on 20,000 held-out listings, before the a
 |---|---|---|
 | **Data** | Turned messy classified ads into a clean modelling table: filtered impossible prices, mileage and years, normalized text, fixed listings filed under the wrong make, and collapsed hundreds of spelling variants of model names with a regex pipeline | pandas, NumPy, regex |
 | **Model** | Engineered features, split the data *before* encoding to prevent leakage, target-encoded 830 models, trained on log-price, and evaluated against a baseline with cross-validation | scikit-learn, category_encoders, XGBoost |
-| **API** | Designed a small REST API with strict input validation, model-alias handling, and business rules layered on top of the raw prediction | Flask, joblib |
+| **API** | Designed a small REST API with strict input validation, brand-alias handling, and a confidence score alongside each prediction | Flask, joblib |
 | **Database** | Designed the schema, wrote an idempotent migration, and stored anonymous per-visitor history | PostgreSQL, psycopg2 |
 | **Front end** | Built a responsive single-page app with live validation, an SVG confidence gauge, and a history view | React 18 |
 
@@ -82,7 +82,7 @@ flowchart LR
         U["React UI"] -- "POST /predict" --> F["Flask API"]
         F --> V["Validate and<br/>normalize input"]
         V --> M["Model estimate"]
-        M --> R["Pricing rules +<br/>confidence score"]
+        M --> R["Price +<br/>confidence score"]
         R --> U
         R --> P[("PostgreSQL<br/>history")]
         U -- "GET /cars" --> P
@@ -118,7 +118,7 @@ Age is the strongest signal (about 43% of the deployed model's feature importanc
 
 ### How accurate is it, really?
 
-Overall numbers are in the table at the top. Breaking the held-out results down (raw model) shows where it is strong and where it is not:
+Overall numbers are in the table at the top. Breaking the held-out results down shows where it is strong and where it is not:
 
 | Segment (held-out listings) | Within ±20% | Median error |
 |---|---|---|
@@ -155,7 +155,6 @@ curl -X POST https://odomai.onrender.com/predict \
 {
   "predicted_price": 12655.69,
   "confidence": 82,
-  "adjustment_multiplier": 1.0,
   "input": { "manufacturer": "toyota", "model": "camry", "fuel": "gas",
              "transmission": "automatic", "year": 2015, "odometer": 80000.0 }
 }
@@ -164,9 +163,7 @@ curl -X POST https://odomai.onrender.com/predict \
 **Engineering details**
 - **Strict validation** with clear 400 errors: required fields, integer year, mileage range, allowed fuel types and transmissions, and known manufacturer/model pairs. Inputs are limited to what the model can reasonably handle.
 - **Manufacturer aliasing**: `Mercedes Benz`, `mercedes-benz` and `mercedes` all resolve to the same brand.
-- **Whole-word matching** for model rules, so a rule for `rs` does not fire on `versa` or `traverse` (covered by a regression test).
 - **Graceful degradation**: if the database is unavailable, the prediction is still returned and only the history save is skipped.
-- **Pricing rules on top of the model**: per-brand luxury multipliers, an extra cut for flagship trims, and a progressive reduction that grows from 0% at $15k to 30% at $25k, up to a 48% cap. For example, a 2016 BMW X5 with 70,000 miles gets a combined multiplier of 0.667.
 
 ---
 
@@ -217,7 +214,7 @@ A responsive React 18 single-page app (loaded from a CDN, no build step):
 python -m unittest discover -s tests -v
 ```
 
-The suite covers the luxury-brand normalization, whole-word model matching, the progressive price curve, and the confidence score's behavior: it falls with age and mileage, is lower for cars newer than the data and for rare models, and always stays within its limits.
+The suite covers brand-alias normalization, that `/predict` returns the model's estimate unadjusted, and the confidence score's behavior: it falls with age and mileage, is lower for cars newer than the data and for rare models, and always stays within its limits.
 
 ---
 
@@ -226,7 +223,7 @@ The suite covers the luxury-brand normalization, whole-word model matching, the 
 ```text
 OdomAI/
 ├── backend/
-│   ├── app.py            # Flask API: validation, model inference, pricing rules, confidence
+│   ├── app.py            # Flask API: validation, model inference, confidence
 │   └── db.py             # PostgreSQL schema, migrations and queries
 ├── frontend/
 │   └── index.html        # React single-page app

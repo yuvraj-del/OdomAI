@@ -10,6 +10,8 @@ import numpy as np
 import uuid
 from dotenv import load_dotenv
 from backend.db import init_db, close_db, create_user_if_new, save_car, get_user_cars
+from backend.vin import VIN_PATTERN, fetch_vin, read_fuel, read_transmission
+from training.train import clean_model_name
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +41,7 @@ MIN_YEAR = 1995
 MAX_YEAR = 2026
 MIN_ODOMETER = 1000
 MAX_ODOMETER = 300000
+MAX_ASKING_PRICE = 1000000
 ALLOWED_FUEL_TYPES = {"gas", "diesel", "hybrid", "electric"}
 ALLOWED_TRANSMISSIONS = {"automatic", "manual"}
 
@@ -131,6 +134,45 @@ def metadata():
     })
 
 
+def match_model(manufacturer, model, trim):
+    """The catalog's name for a car, or None if OdomAI does not support it."""
+    # Some catalog entries include the trim, such as "1500 slt".
+    for name in (model, f'{model} {trim}'):
+        cleaned = clean_model_name(name.lower().strip())
+        if cleaned in MFR_MODELS.get(manufacturer, []):
+            return cleaned
+    return None
+
+
+@app.route('/vin/<vin>', methods=['GET'])
+def look_up_vin(vin):
+    vin = vin.strip().upper()
+    if not VIN_PATTERN.fullmatch(vin):
+        return jsonify({"error": "A VIN has 17 letters and numbers, and never uses I, O or Q"}), 400
+
+    try:
+        record = fetch_vin(vin)
+    except (OSError, ValueError, LookupError) as e:
+        logger.warning("NHTSA VIN lookup failed: %s", type(e).__name__)
+        return jsonify({"error": "VIN lookup is unavailable right now. You can still enter the car's details yourself."}), 502
+
+    make, model, year = (record.get(key) or '' for key in ('Make', 'Model', 'ModelYear'))
+    if not (make and model and year.isdigit()):
+        return jsonify({"error": "No car found for that VIN. Check it for typos, or enter the details yourself."}), 404
+
+    manufacturer = canonicalize_manufacturer(make)
+    return jsonify({
+        "description": f"{year} {make} {model}",
+        "manufacturer": manufacturer if manufacturer in MFR_MODELS else None,
+        "model": match_model(manufacturer, model, record.get('Trim') or ''),
+        "year": int(year),
+        "fuel": read_fuel(record),
+        "transmission": read_transmission(record),
+        # NHTSA error 1: the VIN's built-in check digit is wrong, which usually means a typo.
+        "possible_typo": '1' in re.split(r'[,\s]+', record.get('ErrorCode') or '')
+    })
+
+
 @app.route('/predict', methods=['POST'])
 def predict():
     data = request.get_json(silent=True)
@@ -157,6 +199,15 @@ def predict():
 
     if odometer < MIN_ODOMETER or odometer > MAX_ODOMETER:
         return jsonify({"error": f"odometer must be between {MIN_ODOMETER:,} and {MAX_ODOMETER:,}"}), 400
+
+    asking_price = data.get('asking_price')
+    if asking_price is not None:
+        try:
+            asking_price = float(asking_price)
+        except (ValueError, TypeError):
+            return jsonify({"error": "asking_price must be a number"}), 400
+        if not 0 < asking_price <= MAX_ASKING_PRICE:
+            return jsonify({"error": f"asking_price must be more than 0 and at most {MAX_ASKING_PRICE:,}"}), 400
 
     manufacturer = canonicalize_manufacturer(data['manufacturer'])
     model_name = str(data['model']).lower().strip()
@@ -222,6 +273,7 @@ def predict():
     response = jsonify({
         "predicted_price": rounded_price,
         "confidence": confidence,
+        "asking_price_difference": None if asking_price is None else round(asking_price - rounded_price, 2),
         "input": {
             "manufacturer": manufacturer,
             "model": model_name,

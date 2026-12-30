@@ -47,6 +47,11 @@
     // Fallback input limits; the API's /metadata response is the source of truth.
     const DEFAULT_LIMITS = { minYear: 1995, maxYear: 2026, minMiles: 1000, maxMiles: 300000 };
 
+    const MAX_ASKING_PRICE = 1000000; // same limit as backend/app.py
+
+    // The model's typical error on October 2026 listings; see research/README.md.
+    const TYPICAL_MISS = 0.25;
+
     function normalizeMetadata(raw) {
       const limits = { ...DEFAULT_LIMITS };
       if (Array.isArray(raw?.year_range)) [limits.minYear, limits.maxYear] = raw.year_range;
@@ -155,6 +160,26 @@
       );
     }
 
+    function AskingPriceCheck({ askingPrice, difference, estimate }) {
+      const gap = Math.abs(difference) / estimate;
+      const percent = Math.round(gap * 100);
+      return (
+        <div style={styles.askingCheck}>
+          <p style={styles.askingHeadline}>
+            {percent === 0
+              ? `Asking ${formatCurrency(askingPrice)}: about the same as our estimate`
+              : `Asking ${formatCurrency(askingPrice)}: ${formatCurrency(Math.abs(difference))} (${percent}%) ${difference > 0 ? 'above' : 'below'} our estimate`}
+          </p>
+          <p style={styles.askingNote}>
+            Our prices come from 2021 listings and are typically off by about {TYPICAL_MISS * 100}% today.{' '}
+            {gap <= TYPICAL_MISS
+              ? "This gap is within that range, so it doesn't show whether the price is fair."
+              : 'This gap is bigger than that, so compare similar cars for sale before you decide.'}
+          </p>
+        </div>
+      );
+    }
+
     function OdomAI() {
       const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' ? window.innerWidth <= 680 : false);
       const [metadata, setMetadata] = useState({ manufacturers: [], modelsByManufacturer: {}, fuelTypes: [], transmissions: [], limits: DEFAULT_LIMITS });
@@ -166,6 +191,10 @@
       const [transmission, setTransmission] = useState('');
       const [year, setYear] = useState('');
       const [miles, setMiles] = useState('');
+      const [askingPrice, setAskingPrice] = useState('');
+      const [vin, setVin] = useState('');
+      const [vinLoading, setVinLoading] = useState(false);
+      const [vinMessage, setVinMessage] = useState(null);
       const [submitting, setSubmitting] = useState(false);
       const [result, setResult] = useState(null);
       const [apiError, setApiError] = useState(null);
@@ -244,7 +273,11 @@
         ? `Enter mileage between ${formatMiles(minMiles)} and ${formatMiles(maxMiles)}.`
         : null;
 
-      const canSubmit = manufacturer && model && fuel && transmission && year !== '' && miles !== '' && !yearError && !milesError && !submitting;
+      const askingPriceError = askingPrice !== '' && !(Number(askingPrice) > 0 && Number(askingPrice) <= MAX_ASKING_PRICE)
+        ? `Enter a price up to ${formatCurrency(MAX_ASKING_PRICE)}.`
+        : null;
+
+      const canSubmit = manufacturer && model && fuel && transmission && year !== '' && miles !== '' && !yearError && !milesError && !askingPriceError && !vinLoading && !submitting;
 
       const handleManufacturerChange = (e) => {
         setManufacturer(e.target.value);
@@ -254,6 +287,39 @@
 
       const handleYearChange = (e) => setYear(e.target.value.replace(/[^\d]/g, '').slice(0, 4));
       const handleMilesChange = (e) => setMiles(e.target.value.replace(/[^\d]/g, '').slice(0, 6));
+
+      const lookUpVin = async (e) => {
+        e.preventDefault();
+        setVinLoading(true);
+        setVinMessage(null);
+        try {
+          const res = await fetch(`${API_BASE}/vin/${encodeURIComponent(vin)}`);
+          const car = await res.json();
+          if (!res.ok) throw new Error(car.error);
+
+          setManufacturer(car.manufacturer || '');
+          setModel(car.model || '');
+          setFuel(car.fuel || '');
+          setTransmission(car.transmission || '');
+          setYear(String(car.year));
+          setResult(null);
+
+          const missing = [!car.fuel && 'fuel type', !car.transmission && 'transmission'].filter(Boolean);
+          setVinMessage({
+            text: [
+              `Found a ${car.description}.`,
+              car.possible_typo && 'This VIN may have a typo, so check that this is the right car.',
+              car.model
+                ? `Check the details below${missing.length ? `, choose the ${missing.join(' and ')},` : ''} and add the miles.`
+                : "We couldn't match this model to our list. Pick it below if you see it; otherwise we can't price it yet.",
+            ].filter(Boolean).join(' '),
+          });
+        } catch (err) {
+          setVinMessage({ error: true, text: err instanceof TypeError || err instanceof SyntaxError || !err.message ? "Couldn't reach the VIN lookup. You can still enter the details yourself." : err.message });
+        } finally {
+          setVinLoading(false);
+        }
+      };
 
       const calculate = useCallback(async () => {
         if (!canSubmit) return;
@@ -268,6 +334,7 @@
           transmission,
           year: Number(year),
           odometer: Number(miles),
+          ...(askingPrice !== '' && { asking_price: Number(askingPrice) }),
         };
 
         try {
@@ -295,13 +362,13 @@
             throw new Error('The server sent back an incomplete reading.');
           }
 
-          setResult({ ...payload, price, confidence, timestamp: new Date().toISOString() });
+          setResult({ ...payload, price, confidence, difference: data.asking_price_difference, timestamp: new Date().toISOString() });
         } catch (err) {
           setApiError(err.message || 'Something went wrong getting a reading.');
         } finally {
           setSubmitting(false);
         }
-      }, [canSubmit, manufacturer, model, fuel, transmission, year, miles]);
+      }, [canSubmit, manufacturer, model, fuel, transmission, year, miles, askingPrice]);
 
       return (
         <div style={{ ...styles.page, ...(isMobile ? { paddingBottom: 20 } : {}) }}>
@@ -322,7 +389,19 @@
                 <section style={{ ...styles.card, ...(isMobile ? { padding: 16 } : {}) }}>
                   <h2 style={{ ...styles.cardTitle, ...(isMobile ? { fontSize: 18 } : {}) }}>Take a reading</h2>
 
-                  <div style={{ ...styles.formGrid, ...(isMobile ? { gridTemplateColumns: '1fr' } : {}) }}>
+                  <form style={styles.vinForm} onSubmit={lookUpVin}>
+                    <label style={{ ...styles.field, flex: 1, minWidth: 0 }}>
+                      <span style={styles.label}>VIN (optional, fills in the car)</span>
+                      <input style={{ ...styles.input, width: '100%' }} type="text" value={vin} maxLength={17} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="17 characters" onChange={(e) => setVin(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
+                    </label>
+                    <button type="submit" style={{ ...styles.vinButton, opacity: vin.length === 17 && !vinLoading ? 1 : 0.5 }} disabled={vin.length !== 17 || vinLoading || loadingMetadata}>
+                      {vinLoading ? 'Looking up…' : 'Look up'}
+                    </button>
+                  </form>
+                  <p role="status" style={{ ...styles.vinMessage, ...(vinMessage?.error ? { color: COLORS.red } : {}) }}>{vinMessage?.text}</p>
+
+                  {/* Locked during a VIN lookup, so its result cannot overwrite newer edits. */}
+                  <fieldset disabled={vinLoading} style={{ ...styles.formGrid, ...(isMobile ? { gridTemplateColumns: '1fr' } : {}) }}>
                     <label style={styles.field}>
                       <span style={styles.label}>Manufacturer</span>
                       <select style={styles.select} value={manufacturer} onChange={handleManufacturerChange} disabled={loadingMetadata}>
@@ -366,7 +445,13 @@
                       <input style={{ ...styles.input, ...(milesError ? styles.inputError : {}) }} type="number" inputMode="numeric" value={miles} placeholder="e.g. 42000" onChange={handleMilesChange} />
                       {milesError && <span style={styles.errorText}>{milesError}</span>}
                     </label>
-                  </div>
+
+                    <label style={styles.field}>
+                      <span style={styles.label}>Asking price in dollars (optional)</span>
+                      <input style={{ ...styles.input, ...(askingPriceError ? styles.inputError : {}) }} type="number" inputMode="decimal" step="any" value={askingPrice} placeholder="e.g. 18500" onChange={(e) => setAskingPrice(e.target.value)} />
+                      {askingPriceError && <span style={styles.errorText}>{askingPriceError}</span>}
+                    </label>
+                  </fieldset>
 
                   {metadataError && <p style={styles.warnText}>Couldn't load makes and models ({metadataError}). Refresh the page to try again.</p>}
                   <button style={{ ...styles.button, opacity: canSubmit ? 1 : 0.5 }} onClick={calculate} disabled={!canSubmit}>
@@ -383,6 +468,9 @@
                       <span style={styles.priceSub}>{result.year} {result.manufacturer} {result.model} · {formatMiles(result.odometer)} mi · {result.fuel} · {result.transmission}</span>
                     </div>
                     <ConfidenceDial pct={result.confidence} />
+                    {typeof result.difference === 'number' && (
+                      <AskingPriceCheck askingPrice={result.asking_price} difference={result.difference} estimate={result.price} />
+                    )}
                   </section>
                 )}
               </>
@@ -520,6 +608,8 @@
         fontWeight: 600,
       },
       formGrid: {
+        border: 'none',
+        minWidth: 0,
         display: 'grid',
         gridTemplateColumns: '1fr 1fr',
         gap: 16,
@@ -547,6 +637,12 @@
       priceLabel: { color: COLORS.dial, fontSize: 13 },
       price: { fontFamily: "'Fraunces', Georgia, serif", fontSize: 48, fontWeight: 700, color: COLORS.white, lineHeight: 1.05 },
       priceSub: { color: COLORS.dial, fontSize: 14 },
+      vinForm: { display: 'flex', alignItems: 'flex-end', gap: 12 },
+      vinButton: { whiteSpace: 'nowrap', padding: '10px 18px', borderRadius: 10, border: `1px solid ${COLORS.purple}`, background: COLORS.white, color: COLORS.purple, fontSize: 15, fontWeight: 600, cursor: 'pointer' },
+      vinMessage: { margin: '8px 0 16px', fontSize: 13, lineHeight: 1.5 },
+      askingCheck: { width: '100%', borderTop: `1px solid ${COLORS.dial}55`, paddingTop: 16 },
+      askingHeadline: { color: COLORS.white, fontSize: 17, fontWeight: 600, lineHeight: 1.4 },
+      askingNote: { color: COLORS.dial, fontSize: 14, lineHeight: 1.5, marginTop: 6 },
       historyCard: { background: COLORS.white, borderRadius: 16, padding: 24, border: `1px solid ${COLORS.dial}33` },
       historyTableWrap: { overflowX: 'auto' },
       refreshButton: { padding: '6px 12px', borderRadius: 8, border: `1px solid ${COLORS.dial}`, background: COLORS.white, color: COLORS.night, fontSize: 13, fontWeight: 500, cursor: 'pointer' },

@@ -31,6 +31,22 @@ class AppLogicRegressionTests(unittest.TestCase):
         self.assertAlmostEqual(response.get_json()['predicted_price'], 40000.0, places=2)
         self.assertAlmostEqual(save_car.call_args.kwargs['predicted_price'], 40000.0, places=2)
 
+    def predict_with(self, **extra):
+        car = {'manufacturer': 'bmw', 'model': 'x5', 'fuel': 'gas', 'transmission': 'automatic',
+               'year': 2016, 'odometer': 70000, **extra}
+        with mock.patch.object(app_module.model, 'predict', return_value=np.log1p([20000.0])), \
+                mock.patch.object(app_module, 'create_user_if_new'), mock.patch.object(app_module, 'save_car'):
+            return app_module.app.test_client().post('/predict', json=car)
+
+    def test_asking_price_is_compared_with_the_estimate(self):
+        self.assertAlmostEqual(self.predict_with(asking_price=22500).get_json()['asking_price_difference'], 2500, places=2)
+        self.assertAlmostEqual(self.predict_with(asking_price=18000).get_json()['asking_price_difference'], -2000, places=2)
+        self.assertIsNone(self.predict_with().get_json()['asking_price_difference'])
+
+    def test_bad_asking_price_is_rejected(self):
+        for value in [0, -5, 'abc', 'nan', 1000001, [1]]:
+            self.assertEqual(self.predict_with(asking_price=value).status_code, 400, value)
+
     def test_confidence_falls_with_age_and_mileage(self):
         self.assertGreater(compute_confidence(2020, 30000), compute_confidence(2012, 120000))
         self.assertGreater(compute_confidence(2012, 120000), compute_confidence(1998, 200000))

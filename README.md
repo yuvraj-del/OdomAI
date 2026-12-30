@@ -12,8 +12,8 @@
 
 1. **Clean:** pandas and a regex pipeline turn messy Craigslist ads into 100,000 listings across 830 models.
 2. **Train:** XGBoost learns log-price from make, model, age, mileage, fuel and transmission. The data is split before target encoding, so no test prices leak into the features.
-3. **Serve:** a Flask API validates the input and runs the model.
-4. **Show:** a React page displays the price and a rule-based confidence score. PostgreSQL keeps each visitor's history.
+3. **Serve:** a Flask API fills in the car from its VIN (using NHTSA's free service), validates the input and runs the model.
+4. **Show:** a React page displays the price, a rule-based confidence score, and how the seller's asking price compares. PostgreSQL keeps each visitor's history.
 
 **Prices are out of date.** The model learned from 2021 listings. On 528,884 cars listed in October 2026, its typical miss is 25%. Retraining on 10,000 recent listings cut that to 10% in testing, but that model is not deployed. [Read the study](research/README.md).
 
@@ -58,7 +58,7 @@ Accuracy figures are for 20,000 held-out listings from 2021, not today's prices.
 | **Explained variance** | **R² = 0.82** |
 | **vs. a naive baseline** | Predicting each model's median price gives $6,432 MAE, so the model **cuts the error by 54%** |
 | **Stability** | 5-fold cross-validation, target encoder refit inside each fold: MAE **$2,942 ± 20**, R² 0.822 ± 0.004 |
-| **Tests** | 14 unit tests covering data cleaning, brand aliases, the prediction endpoint and the confidence score |
+| **Tests** | 25 unit tests covering data cleaning, brand aliases, VIN lookup, the prediction endpoint and the confidence score |
 
 ---
 
@@ -155,6 +155,7 @@ Flask serves both the API and the static front end.
 | `GET /health` | Health check |
 | `GET /metadata` | Supported manufacturers, models, fuel types and transmissions (drives the UI dropdowns) |
 | `POST /predict` | Validate a car, return the price estimate and confidence, and save it to the visitor's history |
+| `GET /vin/<vin>` | Look up a car by VIN and match it to the supported models |
 | `GET /cars` | The visitor's saved predictions, newest first |
 
 ```bash
@@ -168,12 +169,15 @@ curl -X POST https://odomai.onrender.com/predict \
 {
   "predicted_price": 12655.69,
   "confidence": 82,
+  "asking_price_difference": null,
   "input": { "manufacturer": "toyota", "model": "camry", "fuel": "gas",
              "transmission": "automatic", "year": 2015, "odometer": 80000.0 }
 }
 ```
 
 **Engineering details**
+- **VIN lookup**: calls NHTSA with an 8-second limit and keeps recent results in memory. If NHTSA is down, the form still works by hand. On 600 real VINs from 2022 or earlier, it matched about 80% to a supported model; most of the rest are cars OdomAI does not support.
+- **Asking-price check**: send an optional `asking_price` to get `asking_price_difference` (asking price minus estimate). The page shows the gap next to the model's typical 25% miss instead of calling a price fair or unfair.
 - **Strict validation** with clear 400 errors: required fields, integer year, mileage range, allowed fuel types and transmissions, and known manufacturer/model pairs. Inputs are limited to what the model can reasonably handle.
 - **Manufacturer aliasing**: `Mercedes Benz`, `mercedes-benz` and `mercedes` all resolve to the same brand.
 - **Graceful degradation**: if the database is unavailable, the prediction is still returned and only the history save is skipped.
@@ -227,7 +231,7 @@ A responsive React 18 single-page app (loaded from a CDN, no build step):
 python -m unittest discover -s tests -v
 ```
 
-The suite covers the data-cleaning rules, that training and the app build features the same way, brand-alias normalization, that `/predict` returns the model's estimate unadjusted, and the confidence score's behavior: it falls with age and mileage, is lower for cars newer than the data and for rare models, and always stays within its limits.
+The suite covers the data-cleaning rules, that training and the app build features the same way, brand-alias normalization, VIN matching and what happens when NHTSA fails, the asking-price check, that `/predict` returns the model's estimate unadjusted, and the confidence score's behavior: it falls with age and mileage, is lower for cars newer than the data and for rare models, and always stays within its limits.
 
 ---
 
@@ -237,7 +241,8 @@ The suite covers the data-cleaning rules, that training and the app build featur
 OdomAI/
 ├── backend/
 │   ├── app.py            # Flask API: validation, model inference, confidence
-│   └── db.py             # PostgreSQL schema, migrations and queries
+│   ├── db.py             # PostgreSQL schema, migrations and queries
+│   └── vin.py            # NHTSA VIN lookup
 ├── frontend/
 │   └── index.html        # React single-page app
 ├── models/
@@ -248,7 +253,8 @@ OdomAI/
 │   └── vehicles_clean.csv    # cleaned dataset (catalog for dropdowns and model counts)
 ├── tests/
 │   ├── test_app_logic.py
-│   └── test_training.py
+│   ├── test_training.py
+│   └── test_vin.py
 ├── research/
 │   ├── README.md         # study: how out of date the model is, and what fixes it
 │   └── stale_prices.py   # reproduces the study

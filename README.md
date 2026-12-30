@@ -15,6 +15,8 @@
 3. **Serve:** a Flask API validates the input and runs the model.
 4. **Show:** a React page displays the price and a rule-based confidence score. PostgreSQL keeps each visitor's history.
 
+**Prices are out of date.** The model learned from 2021 listings. On 528,884 cars listed in October 2026, its typical miss is 25%. Retraining on 10,000 recent listings cut that to 10% in testing, but that model is not deployed. [Read the study](research/README.md).
+
 **Stack:** Python, pandas, scikit-learn, XGBoost, Flask, PostgreSQL, React
 
 ## Run it locally
@@ -47,7 +49,7 @@ Run the tests with `python -m unittest discover -s tests -v`.
 
 ## Results at a glance
 
-Accuracy figures are for 20,000 held-out listings. The app shows the model's estimate directly, with no adjustment on top.
+Accuracy figures are for 20,000 held-out listings from 2021, not today's prices. The app shows the model's estimate directly, with no adjustment on top.
 
 | | |
 |---|---|
@@ -247,6 +249,9 @@ OdomAI/
 ├── tests/
 │   ├── test_app_logic.py
 │   └── test_training.py
+├── research/
+│   ├── README.md         # study: how out of date the model is, and what fixes it
+│   └── stale_prices.py   # reproduces the study
 ├── training/
 │   └── train.py          # data cleaning, training and evaluation
 └── config/

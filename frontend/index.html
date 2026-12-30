@@ -11,6 +11,57 @@
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { margin: 0; background: #EEEDFE; }
     body { min-height: 100vh; }
+    button, input, select { font-family: inherit; }
+
+    /* Animations and hover states live here because inline styles cannot express them. */
+    :root { --spring: cubic-bezier(0.34, 1.45, 0.64, 1); --ease: cubic-bezier(0.22, 1, 0.36, 1); }
+    @keyframes rise { from { opacity: 0; transform: translateY(22px); } }
+    @keyframes sweep { from { transform: rotate(-90deg); } }
+    @keyframes roll { from { transform: translateY(0); } }
+    @keyframes grow { from { transform: scaleX(0); } }
+    @keyframes pop { from { opacity: 0; transform: translate(-50%, -50%) scale(0); } }
+    @keyframes shimmer { to { background-position: -200% 0; } }
+    @keyframes sheen { 0%, 60% { transform: translateX(-120%); } 100% { transform: translateX(320%); } }
+
+    .rise { animation: rise 0.7s var(--ease) both; }
+    .needle { transform-origin: 200px 200px; transition: transform 0.8s var(--spring); }
+    .tick { transition: stroke 0.35s ease; }
+    .dial-needle { transform-origin: 100px 100px; animation: sweep 1.4s var(--spring) 0.25s both; }
+
+    .digit { position: relative; display: inline-block; height: 1.1em; line-height: 1.1em; overflow: hidden; vertical-align: top; }
+    /* The hidden final digit sets the width, so a narrow 1 leaves no gap. */
+    .digit > i { visibility: hidden; font-style: normal; }
+    .digit > span { position: absolute; top: 0; left: 0; right: 0; text-align: center; animation: roll 1.3s var(--ease) both; }
+    .digit > span > span { display: block; height: 1.1em; line-height: 1.1em; }
+
+    .control { transition: border-color 0.2s, box-shadow 0.2s, background 0.2s; }
+    .control:hover:not(:disabled) { border-color: #534AB7 !important; }
+    .control:focus { outline: none; border-color: #534AB7 !important; background: #FFFFFF !important; box-shadow: 0 0 0 4px rgba(83, 74, 183, 0.18); }
+    .control:disabled { opacity: 0.55; }
+
+    .press { position: relative; overflow: hidden; transition: transform 0.2s var(--ease), box-shadow 0.25s, opacity 0.25s; }
+    .press:not(:disabled):hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(83, 74, 183, 0.32); }
+    .press:not(:disabled):active { transform: translateY(0) scale(0.985); }
+    .press:disabled { cursor: not-allowed !important; }
+    .sheen:not(:disabled)::after { content: ''; position: absolute; inset: 0; width: 35%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.28), transparent); animation: sheen 3.2s ease-in-out infinite; }
+    button:focus-visible, a:focus-visible { outline: 3px solid #AFA9EC; outline-offset: 3px; }
+
+    .car { transition: transform 0.35s var(--ease), box-shadow 0.35s; }
+    a.car:hover { transform: translateY(-6px); box-shadow: 0 18px 36px rgba(15, 11, 38, 0.16); }
+    .car img { transition: transform 0.6s var(--ease); }
+    a.car:hover img { transform: scale(1.06); }
+
+    .track { transform-origin: left; animation: grow 0.9s var(--ease) both; }
+    .mark { position: absolute; top: 50%; transform: translate(-50%, -50%); animation: pop 0.5s var(--spring) both; }
+    .skeleton { background: linear-gradient(90deg, #E3E1FB 25%, #F4F3FF 50%, #E3E1FB 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 14px; }
+    .row { transition: background 0.2s; }
+    .row:hover { background: #F6F5FF; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+      .sheen::after { display: none; }
+    }
   </style>
 
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
@@ -26,8 +77,8 @@
 
   <script type="text/babel">
     // OdomAI frontend: a single-file React app (React 18 + in-browser Babel, no build step).
-    // Sections: config -> helpers -> Logo / ConfidenceDial -> OdomAI (page) -> styles -> render.
-    const { useState, useEffect, useMemo, useCallback } = React;
+    // Sections: config -> helpers -> display components -> OdomAI (page) -> styles -> render.
+    const { useState, useEffect, useMemo, useCallback, useRef } = React;
 
     const COLORS = {
       purple: '#534AB7',
@@ -62,6 +113,7 @@
         modelsByManufacturer: raw?.models_by_manufacturer ?? {},
         fuelTypes: raw?.fuel_types ?? [],
         transmissions: raw?.transmissions ?? [],
+        liveListings: raw?.live_listings === true,
         limits,
       };
     }
@@ -77,6 +129,16 @@
     function formatDate(value) {
       const date = new Date(value);
       return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+    // The API uses lowercase names: "bmw x5" -> "BMW X5", "toyota camry" -> "Toyota Camry", "328i" stays "328i".
+    const SHORT_WORDS = new Set(['and', 'kia', 'fit', 'rio', 'van', 'max', 'cab', 'big']);
+    function prettyName(name) {
+      return String(name).split(' ').map((word) => {
+        if (/^\d/.test(word) && word !== '4runner') return word;
+        const isCode = (word.length <= 3 || /\d/.test(word)) && word !== '4runner' && !SHORT_WORDS.has(word);
+        return isCode ? word.toUpperCase() : word.replace(/[a-z]/, (c) => c.toUpperCase()).replace(/-[a-z]/g, (c) => c.toUpperCase());
+      }).join(' ');
     }
 
     function confidenceColor(pct) {
@@ -101,7 +163,7 @@
             <circle cx="20" cy="20" r="3" fill={needle} />
           </svg>
           <span style={{ fontFamily: "'Fraunces', Georgia, serif", fontWeight: 600, fontSize: size * 0.75, color: ink, letterSpacing: '-0.01em' }}>
-            Odom<span style={{ color: variant === 'brand' ? ink : COLORS.purple }}>AI</span>
+            Odom<span style={{ color: variant === 'dark' ? COLORS.dial : variant === 'brand' ? ink : COLORS.purple }}>AI</span>
           </span>
         </div>
       );
@@ -121,17 +183,6 @@
         const largeArc = endAngle - startAngle > 180 ? 1 : 0;
         return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 1 ${end.x} ${end.y}`;
       };
-      const needleLen = r - 10;
-      const tipX = cx + needleLen * Math.sin((angle * Math.PI) / 180);
-      const tipY = cy - needleLen * Math.cos((angle * Math.PI) / 180);
-      const perpAngle = angle + 90;
-      const baseWidth = 5;
-      const baseLx = cx + baseWidth * Math.sin((perpAngle * Math.PI) / 180);
-      const baseLy = cy - baseWidth * Math.cos((perpAngle * Math.PI) / 180);
-      const baseRx = cx - baseWidth * Math.sin((perpAngle * Math.PI) / 180);
-      const baseRy = cy + baseWidth * Math.cos((perpAngle * Math.PI) / 180);
-      const markerX = cx + r * Math.sin((angle * Math.PI) / 180);
-      const markerY = cy - r * Math.cos((angle * Math.PI) / 180);
 
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
@@ -143,12 +194,13 @@
                 <stop offset="100%" stopColor={COLORS.green} />
               </linearGradient>
             </defs>
-            <path d={describeArc(0, 180)} fill="none" stroke={COLORS.gaugeLight} strokeWidth="14" strokeLinecap="round" />
+            <path d={describeArc(0, 180)} fill="none" stroke="#2A2450" strokeWidth="14" strokeLinecap="round" />
             <path d={describeArc(0, 180)} fill="none" stroke="url(#odomai-gauge-grad)" strokeWidth="14" strokeLinecap="round" opacity="0.9" />
-            <circle cx={markerX} cy={markerY} r="7" fill={COLORS.white} stroke={color} strokeWidth="3" />
-            <line x1={cx} y1={cy} x2={tipX} y2={tipY} stroke={COLORS.night} strokeWidth="3" strokeLinecap="round" />
-            <polygon points={`${tipX},${tipY} ${baseLx},${baseLy} ${baseRx},${baseRy}`} fill={COLORS.night} />
-            <circle cx={cx} cy={cy} r="6" fill={COLORS.night} />
+            <g className="dial-needle" style={{ transform: `rotate(${angle}deg)` }}>
+              <circle cx={cx} cy={cy - r} r="7" fill={COLORS.white} stroke={color} strokeWidth="3" />
+              <polygon points={`${cx},${cy - r + 12} ${cx - 4},${cy} ${cx + 4},${cy}`} fill={COLORS.white} />
+            </g>
+            <circle cx={cx} cy={cy} r="7" fill={COLORS.white} />
           </svg>
           <div style={{ fontFamily: "'Fraunces', Georgia, serif", fontSize: 28, fontWeight: 600, color }}>
             {clamped}%
@@ -157,6 +209,152 @@
             Confidence Rating
           </div>
         </div>
+      );
+    }
+
+    // The dashboard gauge in the header. Its needle climbs as the form is filled in.
+    function DashGauge({ progress, width }) {
+      const ticks = 41;
+      return (
+        <svg width={width} viewBox="0 0 400 214" aria-hidden="true" style={{ display: 'block', maxWidth: '100%' }}>
+          {Array.from({ length: ticks }, (_, i) => {
+            const share = i / (ticks - 1);
+            const major = i % 10 === 0;
+            const lit = progress > 0 && share <= progress;
+            return (
+              <line key={i} className="tick" x1="200" y1={major ? 14 : 20} x2="200" y2={major ? 40 : 34}
+                transform={`rotate(${-90 + share * 180} 200 200)`} strokeWidth={major ? 5 : 3} strokeLinecap="round"
+                stroke={lit ? confidenceColor(share * 100) : '#3A3366'} style={{ transitionDelay: `${i * 9}ms` }} />
+            );
+          })}
+          <g className="needle" style={{ transform: `rotate(${-90 + progress * 180}deg)` }}>
+            <polygon points="200,52 194,200 206,200" fill={COLORS.white} />
+          </g>
+          <circle cx="200" cy="200" r="13" fill={COLORS.dial} />
+          <circle cx="200" cy="200" r="5" fill={COLORS.night} />
+        </svg>
+      );
+    }
+
+    // Digits roll up like an odometer. Screen readers get the plain number.
+    function RollingPrice({ value }) {
+      const text = formatCurrency(value);
+      return (
+        <span>
+          <span className="sr-only">{text}</span>
+          <span key={text} aria-hidden="true">
+            {[...text].map((char, i) => (/\d/.test(char) ? (
+              <span key={i} className="digit"><i>{char}</i>
+                <span style={{ transform: `translateY(-${Number(char) * 1.1}em)`, animationDelay: `${0.15 + i * 0.09}s` }}>
+                  {Array.from({ length: 10 }, (_, d) => <span key={d}>{d}</span>)}
+                </span>
+              </span>
+            ) : <span key={i} style={{ lineHeight: '1.1em' }}>{char}</span>))}
+          </span>
+        </span>
+      );
+    }
+
+    function PriceLine({ prices, typical, estimate, asking }) {
+      const all = [...prices, estimate, ...(asking ? [asking] : [])];
+      const low = Math.min(...all);
+      const span = Math.max(...all) - low || 1;
+      const at = (price) => `${4 + ((price - low) / span) * 92}%`;
+      const marks = [
+        typical && { name: 'Similar cars, middle price', price: typical, color: COLORS.green, shape: { borderRadius: 3, width: 6, height: 34 } },
+        { name: 'Our estimate', price: estimate, color: COLORS.purple, shape: { borderRadius: 3, width: 16, height: 16, rotate: '45deg' } },
+        asking && { name: 'Asking price', price: asking, color: COLORS.night, shape: { borderRadius: 3, width: 18, height: 18 } },
+      ].filter(Boolean);
+      return (
+        <div style={{ margin: '22px 0 26px' }}>
+          <div aria-hidden="true" style={styles.lineBox}>
+            <div className="track" style={styles.lineTrack} />
+            {prices.map((price, i) => <span key={i} className="mark" style={{ left: at(price), animationDelay: `${0.4 + i * 0.04}s` }}><span style={styles.lineDot} /></span>)}
+            {marks.map((m, i) => <span key={m.name} className="mark" style={{ left: at(m.price), animationDelay: `${1 + i * 0.15}s` }}><span style={{ display: 'block', background: m.color, border: `2px solid ${COLORS.white}`, boxSizing: 'content-box', ...m.shape }} /></span>)}
+          </div>
+          <ul style={styles.legend}>
+            {marks.map((m) => (
+              <li key={m.name} style={styles.legendItem}>
+                <span aria-hidden="true" style={{ display: 'inline-block', background: m.color, ...m.shape, width: m.shape.width * 0.65, height: m.shape.height * 0.5 }} />
+                {m.name} <strong>{formatCurrency(m.price)}</strong>
+              </li>
+            ))}
+            <li style={styles.legendItem}><span aria-hidden="true" style={{ ...styles.lineDot, display: 'inline-block' }} /> Each car for sale</li>
+          </ul>
+        </div>
+      );
+    }
+
+    function CarCard({ car, index }) {
+      const [photoFailed, setPhotoFailed] = useState(false);
+      const Tag = car.url ? 'a' : 'div';
+      return (
+        <li className="rise" style={{ listStyle: 'none', animationDelay: `${0.15 + index * 0.08}s` }}>
+          <Tag className="car" style={styles.car} {...(car.url && { href: car.url, target: '_blank', rel: 'noopener noreferrer' })}>
+            <div style={styles.carPhoto}>
+              {car.photo && !photoFailed
+                ? <img src={car.photo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setPhotoFailed(true)} style={styles.carImage} />
+                : <span style={styles.carNoPhoto}>No photo</span>}
+            </div>
+            <div style={styles.carBody}>
+              <span style={styles.carPrice}>{formatCurrency(car.price)}</span>
+              <span style={styles.carTitle}>{car.title}{car.trim ? ` ${car.trim}` : ''}</span>
+              <span style={styles.carMeta}>{formatMiles(car.miles)} mi{car.place ? ` · ${car.place}` : ''}</span>
+              {car.dealer && <span style={styles.carMeta}>{car.dealer}</span>}
+              {car.url && <span style={styles.carLink}>View listing<span className="sr-only"> (opens in a new tab)</span> ↗</span>}
+            </div>
+          </Tag>
+        </li>
+      );
+    }
+
+    // Fewer cars than this is too few to call a price typical.
+    const MIN_FOR_TYPICAL = 3;
+
+    function SimilarCars({ similar, result, isMobile }) {
+      const cardStyle = { ...styles.card, ...(isMobile ? { padding: 18 } : {}) };
+      if (similar.loading) {
+        return (
+          <section className="rise" style={cardStyle} aria-busy="true">
+            <h2 style={styles.cardTitle}>Finding similar cars for sale…</h2>
+            <div style={styles.carGrid}>{[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 230 }} />)}</div>
+          </section>
+        );
+      }
+      if (similar.error) return <section className="rise" style={cardStyle}><h2 style={styles.cardTitle}>Similar cars for sale</h2><p style={styles.mutedText}>{similar.error}</p></section>;
+
+      const typical = similar.count >= MIN_FOR_TYPICAL ? similar.median_price : null;
+      const gap = typical && result.asking_price ? result.asking_price - typical : null;
+      const percent = gap === null ? 0 : Math.round((Math.abs(gap) / typical) * 100);
+      const [lowMiles, highMiles] = similar.miles_range;
+      return (
+        <section className="rise" style={cardStyle}>
+          <div style={styles.similarHeader}>
+            <h2 style={{ ...styles.cardTitle, margin: 0, fontSize: isMobile ? 21 : 26 }}>
+              {similar.count === 0 ? 'No similar cars for sale right now' : typical ? `Similar cars ask about ${formatCurrency(typical)}` : 'Similar cars for sale'}
+            </h2>
+            <a href="https://auto.dev" style={{ display: 'inline-flex' }}><img src="https://auto.dev/badge/powered-by-light.svg" alt="Powered by Auto.dev" height="20" /></a>
+          </div>
+          {gap !== null && (
+            <p style={styles.similarGap}>
+              {percent === 0
+                ? "This seller's price is about the same."
+                : <>This seller's {formatCurrency(result.asking_price)} is <strong>{formatCurrency(Math.abs(gap))} ({percent}%) {gap > 0 ? 'more' : 'less'}</strong>.</>}
+            </p>
+          )}
+          <p style={{ ...styles.mutedText, marginTop: 8 }}>
+            {similar.count > 0
+              ? `Based on ${similar.count} used ${similar.count === 1 ? 'car' : 'cars'} at US dealers, model years ${result.year - 1}–${result.year + 1}, with ${formatMiles(lowMiles)} to ${formatMiles(highMiles)} miles.${typical ? '' : ' That is too few to give a typical price.'}`
+              : `We looked for model years ${result.year - 1}–${result.year + 1} with ${formatMiles(lowMiles)} to ${formatMiles(highMiles)} miles.`}
+            {similar.outdated && ` Live prices are unavailable right now, so these are from ${formatDate(similar.fetched_at)}.`}
+          </p>
+          {similar.count > 0 && (
+            <>
+              <PriceLine prices={similar.prices} typical={typical} estimate={result.price} asking={result.asking_price} />
+              <ul style={styles.carGrid}>{similar.listings.map((car, i) => <CarCard key={`${car.url}-${i}`} car={car} index={i} />)}</ul>
+            </>
+          )}
+        </section>
       );
     }
 
@@ -182,7 +380,7 @@
 
     function OdomAI() {
       const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' ? window.innerWidth <= 680 : false);
-      const [metadata, setMetadata] = useState({ manufacturers: [], modelsByManufacturer: {}, fuelTypes: [], transmissions: [], limits: DEFAULT_LIMITS });
+      const [metadata, setMetadata] = useState({ manufacturers: [], modelsByManufacturer: {}, fuelTypes: [], transmissions: [], liveListings: false, limits: DEFAULT_LIMITS });
       const [metadataError, setMetadataError] = useState(null);
       const [loadingMetadata, setLoadingMetadata] = useState(true);
       const [manufacturer, setManufacturer] = useState('');
@@ -197,6 +395,9 @@
       const [vinMessage, setVinMessage] = useState(null);
       const [submitting, setSubmitting] = useState(false);
       const [result, setResult] = useState(null);
+      const [similar, setSimilar] = useState(null);
+      const latestSearch = useRef(0);
+      const resultRef = useRef(null);
       const [apiError, setApiError] = useState(null);
       const [currentView, setCurrentView] = useState('predict');
       const [readingHistory, setReadingHistory] = useState([]);
@@ -321,6 +522,30 @@
         }
       };
 
+      // Runs alongside the price request, so a slow listings service never delays the estimate.
+      const fetchSimilar = async (car) => {
+        const search = ++latestSearch.current;
+        if (!metadata.liveListings) return setSimilar(null);
+        setSimilar({ loading: true });
+        let next;
+        try {
+          const query = new URLSearchParams({ manufacturer: car.manufacturer, model: car.model, year: car.year, odometer: car.odometer });
+          const res = await fetch(`${API_BASE}/similar?${query}`);
+          const data = await res.json();
+          next = res.ok ? (data.enabled ? data : null) : { error: data.error };
+        } catch {
+          next = { error: "Couldn't load similar cars. Your estimate isn't affected." };
+        }
+        // Ignore a slow reply for a car the user has already moved on from.
+        if (search === latestSearch.current) setSimilar(next);
+      };
+
+      useEffect(() => {
+        if (!result) return;
+        const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        resultRef.current?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+      }, [result]);
+
       const calculate = useCallback(async () => {
         if (!canSubmit) return;
         setSubmitting(true);
@@ -336,6 +561,8 @@
           odometer: Number(miles),
           ...(askingPrice !== '' && { asking_price: Number(askingPrice) }),
         };
+
+        fetchSimilar(payload);
 
         try {
           const res = await fetch(`${API_BASE}/predict`, {
@@ -368,33 +595,41 @@
         } finally {
           setSubmitting(false);
         }
-      }, [canSubmit, manufacturer, model, fuel, transmission, year, miles, askingPrice]);
+      }, [canSubmit, manufacturer, model, fuel, transmission, year, miles, askingPrice, metadata.liveListings]);
+
+      const filled = [manufacturer, model, fuel, transmission, year !== '' && !yearError, miles !== '' && !milesError].filter(Boolean).length;
 
       return (
         <div style={{ ...styles.page, ...(isMobile ? { paddingBottom: 20 } : {}) }}>
-          <header style={{ ...styles.header, ...(isMobile ? { paddingTop: 20 } : {}) }}>
-            <div style={{ ...styles.headerTop, ...(isMobile ? { flexDirection: 'column', alignItems: 'stretch', gap: 12 } : {}) }}>
-              <Logo variant="light" size={isMobile ? 24 : 30} />
-              <nav style={{ ...styles.nav, ...(isMobile ? { width: '100%', justifyContent: 'space-between' } : {}) }}>
-                <button style={currentView === 'predict' ? styles.navActive : styles.navButton} onClick={() => setCurrentView('predict')}>Predict</button>
-                <button style={currentView === 'history' ? styles.navActive : styles.navButton} onClick={() => setCurrentView('history')}>My Cars</button>
-              </nav>
+          <header style={styles.hero}>
+            <div style={{ ...styles.heroInner, ...(isMobile ? { padding: '20px 16px 0' } : {}) }}>
+              <div style={{ ...styles.headerTop, ...(isMobile ? { flexDirection: 'column', alignItems: 'stretch', gap: 14 } : {}) }}>
+                <Logo variant="dark" size={isMobile ? 26 : 32} />
+                <nav style={{ ...styles.nav, ...(isMobile ? { width: '100%' } : {}) }}>
+                  {[['predict', 'Predict'], ['history', 'My Cars']].map(([view, name]) => (
+                    <button key={view} aria-current={currentView === view ? 'page' : undefined} style={{ ...(currentView === view ? styles.navActive : styles.navButton), ...(isMobile ? { flex: 1 } : {}) }} onClick={() => setCurrentView(view)}>{name}</button>
+                  ))}
+                </nav>
+              </div>
+              <div style={{ ...styles.heroRow, ...(isMobile ? { flexDirection: 'column', gap: 18, paddingTop: 22 } : {}) }}>
+                <h1 className="rise" style={{ ...styles.tagline, ...(isMobile ? { fontSize: 32, textAlign: 'center' } : {}) }}>{TAGLINE}</h1>
+                <div className="rise" style={{ animationDelay: '0.12s', flexShrink: 0 }}><DashGauge progress={filled / 6} width={isMobile ? 240 : 340} /></div>
+              </div>
             </div>
-            <p style={{ ...styles.tagline, ...(isMobile ? { fontSize: 18 } : {}) }}>{TAGLINE}</p>
           </header>
 
-          <main style={{ ...styles.main, ...(isMobile ? { padding: '0 16px 20px' } : {}) }}>
+          <main style={{ ...styles.main, position: 'relative', ...(isMobile ? { padding: '0 16px 20px' } : {}) }}>
             {currentView === 'predict' ? (
               <>
-                <section style={{ ...styles.card, ...(isMobile ? { padding: 16 } : {}) }}>
+                <section className="rise" style={{ ...styles.card, animationDelay: '0.2s', ...(isMobile ? { padding: 18 } : {}) }}>
                   <h2 style={{ ...styles.cardTitle, ...(isMobile ? { fontSize: 18 } : {}) }}>Take a reading</h2>
 
                   <form style={styles.vinForm} onSubmit={lookUpVin}>
                     <label style={{ ...styles.field, flex: 1, minWidth: 0 }}>
                       <span style={styles.label}>VIN (optional, fills in the car)</span>
-                      <input style={{ ...styles.input, width: '100%' }} type="text" value={vin} maxLength={17} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="17 characters" onChange={(e) => setVin(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
+                      <input className="control" style={{ ...styles.input, width: '100%' }} type="text" value={vin} maxLength={17} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="17 characters" onChange={(e) => setVin(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
                     </label>
-                    <button type="submit" style={{ ...styles.vinButton, opacity: vin.length === 17 && !vinLoading ? 1 : 0.5 }} disabled={vin.length !== 17 || vinLoading || loadingMetadata}>
+                    <button type="submit" className="press" style={{ ...styles.vinButton, opacity: vin.length === 17 && !vinLoading ? 1 : 0.5 }} disabled={vin.length !== 17 || vinLoading || loadingMetadata}>
                       {vinLoading ? 'Looking up…' : 'Look up'}
                     </button>
                   </form>
@@ -404,23 +639,23 @@
                   <fieldset disabled={vinLoading} style={{ ...styles.formGrid, ...(isMobile ? { gridTemplateColumns: '1fr' } : {}) }}>
                     <label style={styles.field}>
                       <span style={styles.label}>Manufacturer</span>
-                      <select style={styles.select} value={manufacturer} onChange={handleManufacturerChange} disabled={loadingMetadata}>
+                      <select className="control" style={styles.select} value={manufacturer} onChange={handleManufacturerChange} disabled={loadingMetadata}>
                         <option value="">{loadingMetadata ? 'Loading…' : 'Select manufacturer'}</option>
-                        {metadata.manufacturers.map((m) => <option key={m} value={m}>{m}</option>)}
+                        {metadata.manufacturers.map((m) => <option key={m} value={m}>{prettyName(m)}</option>)}
                       </select>
                     </label>
 
                     <label style={styles.field}>
                       <span style={styles.label}>Model</span>
-                      <select style={styles.select} value={model} onChange={(e) => setModel(e.target.value)} disabled={!manufacturer}>
+                      <select className="control" style={styles.select} value={model} onChange={(e) => setModel(e.target.value)} disabled={!manufacturer}>
                         <option value="">{manufacturer ? 'Select model' : 'Pick a manufacturer first'}</option>
-                        {models.map((m) => <option key={m} value={m}>{m}</option>)}
+                        {models.map((m) => <option key={m} value={m}>{prettyName(m)}</option>)}
                       </select>
                     </label>
 
                     <label style={styles.field}>
                       <span style={styles.label}>Fuel Type</span>
-                      <select style={styles.select} value={fuel} onChange={(e) => setFuel(e.target.value)} disabled={metadata.fuelTypes.length === 0}>
+                      <select className="control" style={styles.select} value={fuel} onChange={(e) => setFuel(e.target.value)} disabled={metadata.fuelTypes.length === 0}>
                         <option value="">Select fuel type</option>
                         {metadata.fuelTypes.map((f) => <option key={f} value={f}>{f.charAt(0).toUpperCase() + f.slice(1)}</option>)}
                       </select>
@@ -428,7 +663,7 @@
 
                     <label style={styles.field}>
                       <span style={styles.label}>Transmission</span>
-                      <select style={styles.select} value={transmission} onChange={(e) => setTransmission(e.target.value)} disabled={metadata.transmissions.length === 0}>
+                      <select className="control" style={styles.select} value={transmission} onChange={(e) => setTransmission(e.target.value)} disabled={metadata.transmissions.length === 0}>
                         <option value="">Select transmission</option>
                         {metadata.transmissions.map((t) => <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>)}
                       </select>
@@ -436,36 +671,36 @@
 
                     <label style={styles.field}>
                       <span style={styles.label}>Year</span>
-                      <input style={{ ...styles.input, ...(yearError ? styles.inputError : {}) }} type="number" inputMode="numeric" value={year} placeholder={`e.g. ${new Date().getFullYear() - 3}`} onChange={handleYearChange} />
+                      <input className="control" style={{ ...styles.input, ...(yearError ? styles.inputError : {}) }} type="number" inputMode="numeric" value={year} placeholder={`e.g. ${new Date().getFullYear() - 3}`} onChange={handleYearChange} />
                       {yearError && <span style={styles.errorText}>{yearError}</span>}
                     </label>
 
                     <label style={styles.field}>
                       <span style={styles.label}>Miles</span>
-                      <input style={{ ...styles.input, ...(milesError ? styles.inputError : {}) }} type="number" inputMode="numeric" value={miles} placeholder="e.g. 42000" onChange={handleMilesChange} />
+                      <input className="control" style={{ ...styles.input, ...(milesError ? styles.inputError : {}) }} type="number" inputMode="numeric" value={miles} placeholder="e.g. 42000" onChange={handleMilesChange} />
                       {milesError && <span style={styles.errorText}>{milesError}</span>}
                     </label>
 
-                    <label style={styles.field}>
+                    <label style={{ ...styles.field, gridColumn: '1 / -1' }}>
                       <span style={styles.label}>Asking price in dollars (optional)</span>
-                      <input style={{ ...styles.input, ...(askingPriceError ? styles.inputError : {}) }} type="number" inputMode="decimal" step="any" value={askingPrice} placeholder="e.g. 18500" onChange={(e) => setAskingPrice(e.target.value)} />
+                      <input className="control" style={{ ...styles.input, ...(askingPriceError ? styles.inputError : {}) }} type="number" inputMode="decimal" step="any" value={askingPrice} placeholder="e.g. 18500" onChange={(e) => setAskingPrice(e.target.value)} />
                       {askingPriceError && <span style={styles.errorText}>{askingPriceError}</span>}
                     </label>
                   </fieldset>
 
                   {metadataError && <p style={styles.warnText}>Couldn't load makes and models ({metadataError}). Refresh the page to try again.</p>}
-                  <button style={{ ...styles.button, opacity: canSubmit ? 1 : 0.5 }} onClick={calculate} disabled={!canSubmit}>
+                  <button className="press sheen" style={{ ...styles.button, opacity: canSubmit ? 1 : 0.5 }} onClick={calculate} disabled={!canSubmit}>
                     {submitting ? 'Reading the gauges…' : 'Calculate price'}
                   </button>
                   {apiError && <p style={styles.errorText}>{apiError}</p>}
                 </section>
 
                 {result && (
-                  <section style={{ ...styles.resultCard, ...(isMobile ? { padding: 18, justifyContent: 'center' } : {}) }}>
+                  <section ref={resultRef} className="rise" style={{ ...styles.resultCard, ...(isMobile ? { padding: 18, justifyContent: 'center' } : {}) }}>
                     <div style={styles.priceBlock}>
                       <span style={styles.priceLabel}>Estimated value</span>
-                      <span style={{ ...styles.price, ...(isMobile ? { fontSize: 34 } : {}) }}>{formatCurrency(result.price)}</span>
-                      <span style={styles.priceSub}>{result.year} {result.manufacturer} {result.model} · {formatMiles(result.odometer)} mi · {result.fuel} · {result.transmission}</span>
+                      <span style={{ ...styles.price, ...(isMobile ? { fontSize: 44 } : {}) }}><RollingPrice value={result.price} /></span>
+                      <span style={styles.priceSub}>{result.year} {prettyName(result.manufacturer)} {prettyName(result.model)} · {formatMiles(result.odometer)} mi · {result.fuel} · {result.transmission}</span>
                     </div>
                     <ConfidenceDial pct={result.confidence} />
                     {typeof result.difference === 'number' && (
@@ -473,9 +708,11 @@
                     )}
                   </section>
                 )}
+
+                {result && similar && <SimilarCars similar={similar} result={result} isMobile={isMobile} />}
               </>
             ) : (
-              <section style={{ ...styles.historyCard, ...(isMobile ? { padding: 16 } : {}) }}>
+              <section className="rise" style={{ ...styles.historyCard, ...(isMobile ? { padding: 16 } : {}) }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12 }}>
                   <h2 style={{ ...styles.cardTitle, margin: 0 }}>My Cars</h2>
                   <button style={styles.refreshButton} onClick={fetchHistory} disabled={loadingHistory}>{loadingHistory ? 'Refreshing...' : 'Refresh'}</button>
@@ -497,8 +734,8 @@
                       </thead>
                       <tbody>
                         {readingHistory.map((r) => (
-                          <tr key={r.id}>
-                            <td style={styles.td}>{r.manufacturer} {r.model}</td>
+                          <tr key={r.id} className="row">
+                            <td style={styles.td}>{prettyName(r.manufacturer)} {prettyName(r.model)}</td>
                             <td style={styles.td}>{r.year}</td>
                             <td style={styles.td}>{formatMiles(r.odometer)}</td>
                             <td style={styles.td}>{formatCurrency(r.price)}</td>
@@ -531,62 +768,26 @@
         display: 'flex',
         flexDirection: 'column',
       },
-      header: {
-        padding: '28px 24px 20px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 8,
-        maxWidth: 760,
-        margin: '0 auto',
-        width: '100%',
-        boxSizing: 'border-box',
+      hero: {
+        background: 'radial-gradient(900px 420px at 78% 110%, #3B3385 0%, rgba(59, 51, 133, 0) 70%), #0F0B26',
+        paddingBottom: 76,
       },
+      heroInner: { maxWidth: 920, margin: '0 auto', padding: '28px 24px 0', width: '100%' },
+      heroRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 32, paddingTop: 34 },
       headerTop: {
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
         width: '100%',
       },
-      nav: {
-        display: 'flex',
-        gap: 8,
-        background: COLORS.white,
-        padding: 4,
-        borderRadius: 20,
-        border: `1px solid ${COLORS.dial}33`,
-      },
-      navButton: {
-        padding: '6px 14px',
-        borderRadius: 16,
-        border: 'none',
-        background: 'transparent',
-        color: COLORS.night,
-        opacity: 0.7,
-        fontSize: 14,
-        fontWeight: 500,
-        cursor: 'pointer',
-      },
-      navActive: {
-        padding: '6px 14px',
-        borderRadius: 16,
-        border: 'none',
-        background: COLORS.gaugeLight,
-        color: COLORS.night,
-        fontSize: 14,
-        fontWeight: 600,
-        cursor: 'default',
-      },
-      tagline: {
-        margin: 0,
-        fontFamily: "'Fraunces', Georgia, serif",
-        fontSize: 20,
-        color: COLORS.night,
-        opacity: 0.85,
-      },
+      nav: { display: 'flex', gap: 4, background: 'rgba(255, 255, 255, 0.08)', padding: 4, borderRadius: 22 },
+      navButton: { padding: '9px 18px', borderRadius: 18, border: 'none', background: 'transparent', color: '#CFCBF5', fontSize: 14, fontWeight: 500, cursor: 'pointer' },
+      navActive: { padding: '9px 18px', borderRadius: 18, border: 'none', background: COLORS.white, color: COLORS.night, fontSize: 14, fontWeight: 600, cursor: 'default' },
+      tagline: { fontFamily: "'Fraunces', Georgia, serif", fontSize: 44, fontWeight: 600, lineHeight: 1.12, letterSpacing: '-0.02em', color: COLORS.white, textWrap: 'balance' },
       main: {
         flex: 1,
-        maxWidth: 760,
-        margin: '0 auto',
+        maxWidth: 920,
+        margin: '-48px auto 0',
         width: '100%',
         padding: '0 24px 48px',
         display: 'flex',
@@ -596,15 +797,14 @@
       },
       card: {
         background: COLORS.white,
-        borderRadius: 16,
-        padding: 24,
-        boxShadow: '0 1px 2px rgba(15,11,38,0.06)',
-        border: `1px solid ${COLORS.dial}33`,
+        borderRadius: 20,
+        padding: 28,
+        boxShadow: '0 20px 50px rgba(15, 11, 38, 0.10)',
       },
       cardTitle: {
         margin: '0 0 16px',
         fontFamily: "'Fraunces', Georgia, serif",
-        fontSize: 20,
+        fontSize: 24,
         fontWeight: 600,
       },
       formGrid: {
@@ -624,9 +824,11 @@
       mutedText: { color: COLORS.night, opacity: 0.6, fontSize: 14 },
       button: { marginTop: 20, width: '100%', padding: '14px 20px', borderRadius: 12, border: 'none', background: COLORS.purple, color: COLORS.white, fontSize: 16, fontWeight: 600, cursor: 'pointer' },
       resultCard: {
-        background: COLORS.night,
-        borderRadius: 16,
-        padding: 28,
+        background: 'radial-gradient(620px 300px at 85% 0%, #2C2560 0%, rgba(44, 37, 96, 0) 70%), #0F0B26',
+        borderRadius: 20,
+        padding: 32,
+        scrollMarginTop: 16,
+        boxShadow: '0 24px 60px rgba(15, 11, 38, 0.28)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -635,7 +837,7 @@
       },
       priceBlock: { display: 'flex', flexDirection: 'column', gap: 4 },
       priceLabel: { color: COLORS.dial, fontSize: 13 },
-      price: { fontFamily: "'Fraunces', Georgia, serif", fontSize: 48, fontWeight: 700, color: COLORS.white, lineHeight: 1.05 },
+      price: { fontFamily: "'Fraunces', Georgia, serif", fontSize: 60, fontWeight: 700, color: COLORS.white, lineHeight: 1.1, letterSpacing: '-0.02em' },
       priceSub: { color: COLORS.dial, fontSize: 14 },
       vinForm: { display: 'flex', alignItems: 'flex-end', gap: 12 },
       vinButton: { whiteSpace: 'nowrap', padding: '10px 18px', borderRadius: 10, border: `1px solid ${COLORS.purple}`, background: COLORS.white, color: COLORS.purple, fontSize: 15, fontWeight: 600, cursor: 'pointer' },
@@ -643,13 +845,30 @@
       askingCheck: { width: '100%', borderTop: `1px solid ${COLORS.dial}55`, paddingTop: 16 },
       askingHeadline: { color: COLORS.white, fontSize: 17, fontWeight: 600, lineHeight: 1.4 },
       askingNote: { color: COLORS.dial, fontSize: 14, lineHeight: 1.5, marginTop: 6 },
-      historyCard: { background: COLORS.white, borderRadius: 16, padding: 24, border: `1px solid ${COLORS.dial}33` },
+      similarHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 },
+      similarGap: { fontSize: 18, lineHeight: 1.45, marginTop: 10 },
+      lineBox: { position: 'relative', height: 48 },
+      lineTrack: { position: 'absolute', left: 0, right: 0, top: 21, height: 6, borderRadius: 3, background: '#DAD7F8' },
+      lineDot: { display: 'block', width: 12, height: 12, borderRadius: '50%', background: COLORS.dial, opacity: 0.85 },
+      legend: { display: 'flex', flexWrap: 'wrap', gap: '8px 22px', marginTop: 8, listStyle: 'none', fontSize: 14 },
+      legendItem: { display: 'inline-flex', alignItems: 'center', gap: 8 },
+      carGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(240px, 100%), 1fr))', gap: 18 },
+      car: { display: 'block', height: '100%', borderRadius: 14, overflow: 'hidden', background: '#F6F5FF', color: COLORS.night, textDecoration: 'none' },
+      carPhoto: { aspectRatio: '16 / 10', overflow: 'hidden', background: 'linear-gradient(135deg, #DAD7F8, #B9B3EF)', display: 'flex', alignItems: 'center', justifyContent: 'center' },
+      carImage: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
+      carNoPhoto: { fontSize: 13, color: COLORS.night, opacity: 0.75 },
+      carBody: { padding: '14px 16px 16px', display: 'flex', flexDirection: 'column', gap: 4 },
+      carPrice: { fontFamily: "'Fraunces', Georgia, serif", fontSize: 24, fontWeight: 600 },
+      carTitle: { fontSize: 15, fontWeight: 600, lineHeight: 1.35 },
+      carMeta: { fontSize: 13, color: '#544F70' },
+      carLink: { fontSize: 14, fontWeight: 600, color: COLORS.purple, marginTop: 6 },
+      historyCard: { background: COLORS.white, borderRadius: 20, padding: 28, boxShadow: '0 20px 50px rgba(15, 11, 38, 0.10)' },
       historyTableWrap: { overflowX: 'auto' },
       refreshButton: { padding: '6px 12px', borderRadius: 8, border: `1px solid ${COLORS.dial}`, background: COLORS.white, color: COLORS.night, fontSize: 13, fontWeight: 500, cursor: 'pointer' },
       historyTable: { width: '100%', borderCollapse: 'collapse', fontSize: 14 },
       th: { textAlign: 'left', padding: '8px 10px', color: COLORS.night, opacity: 0.6, fontWeight: 500, borderBottom: `1px solid ${COLORS.dial}55` },
       td: { padding: '10px 10px', borderBottom: `1px solid ${COLORS.dial}33` },
-      footer: { padding: '20px 24px 32px', maxWidth: 760, margin: '0 auto', width: '100%', display: 'flex', alignItems: 'center', gap: 10, boxSizing: 'border-box' },
+      footer: { padding: '20px 24px 32px', maxWidth: 920, margin: '0 auto', width: '100%', display: 'flex', alignItems: 'center', gap: 10, boxSizing: 'border-box' },
       footerText: { fontSize: 13, opacity: 0.55 },
     };
 

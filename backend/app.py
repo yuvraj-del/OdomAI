@@ -1,6 +1,7 @@
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timezone
+from http.client import HTTPException
 from pathlib import Path
 from flask import Flask, request, jsonify
 from flask_cors import CORS
@@ -10,6 +11,7 @@ import numpy as np
 import uuid
 from dotenv import load_dotenv
 from backend.db import init_db, close_db, create_user_if_new, save_car, get_user_cars
+from backend.listings import FRESH_FOR, ListingsUnavailable, find_similar, is_enabled, summarize
 from backend.vin import VIN_PATTERN, fetch_vin, read_fuel, read_transmission
 from training.train import clean_model_name
 
@@ -130,7 +132,8 @@ def metadata():
         "manufacturers": sorted(MFR_MODELS.keys()),
         "models_by_manufacturer": MFR_MODELS,
         "fuel_types": ["gas", "diesel", "hybrid", "electric"],
-        "transmissions": ["automatic", "manual"]
+        "transmissions": ["automatic", "manual"],
+        "live_listings": is_enabled()
     })
 
 
@@ -152,7 +155,7 @@ def look_up_vin(vin):
 
     try:
         record = fetch_vin(vin)
-    except (OSError, ValueError, LookupError) as e:
+    except (OSError, HTTPException, ValueError) as e:
         logger.warning("NHTSA VIN lookup failed: %s", type(e).__name__)
         return jsonify({"error": "VIN lookup is unavailable right now. You can still enter the car's details yourself."}), 502
 
@@ -170,6 +173,35 @@ def look_up_vin(vin):
         "transmission": read_transmission(record),
         # NHTSA error 1: the VIN's built-in check digit is wrong, which usually means a typo.
         "possible_typo": '1' in re.split(r'[,\s]+', record.get('ErrorCode') or '')
+    })
+
+
+@app.route('/similar', methods=['GET'])
+def similar_cars():
+    if not is_enabled():
+        return jsonify({"enabled": False})
+
+    manufacturer = canonicalize_manufacturer(request.args.get('manufacturer', ''))
+    model_name = request.args.get('model', '').lower().strip()
+    year = request.args.get('year', type=int)
+    odometer = request.args.get('odometer', type=int)
+    if model_name not in MFR_MODELS.get(manufacturer, []):
+        return jsonify({"error": "Unknown manufacturer or model"}), 400
+    if year is None or not MIN_YEAR <= year <= MAX_YEAR:
+        return jsonify({"error": f"year must be between {MIN_YEAR} and {MAX_YEAR}"}), 400
+    if odometer is None or not MIN_ODOMETER <= odometer <= MAX_ODOMETER:
+        return jsonify({"error": f"odometer must be between {MIN_ODOMETER:,} and {MAX_ODOMETER:,}"}), 400
+
+    try:
+        listings, fetched_at = find_similar(manufacturer, model_name, year, odometer)
+    except ListingsUnavailable:
+        return jsonify({"error": "Live listings are unavailable right now. Your estimate isn't affected."}), 502
+
+    return jsonify({
+        "enabled": True,
+        "fetched_at": fetched_at.isoformat(),
+        "outdated": datetime.now(timezone.utc) - fetched_at >= FRESH_FOR,
+        **summarize(listings, odometer)
     })
 
 

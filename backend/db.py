@@ -1,7 +1,7 @@
 import os
 import uuid
 import psycopg2
-from psycopg2.extras import RealDictCursor
+from psycopg2.extras import Json, RealDictCursor
 from flask import g, current_app
 
 def get_db():
@@ -65,6 +65,14 @@ def init_db():
         cursor.execute("""
             ALTER TABLE cars ADD COLUMN IF NOT EXISTS confidence INTEGER
         """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS saved_listings (
+                search TEXT PRIMARY KEY,
+                listings JSONB NOT NULL,
+                fetched_at TIMESTAMPTZ NOT NULL
+            )
+        """)
         print("Database initialized successfully.")
     except Exception as e:
         print(f"Failed to initialize database: {e}")
@@ -103,3 +111,21 @@ def get_user_cars(user_id):
             ORDER BY created_at DESC
         """, (user_id,))
         return cursor.fetchall()
+
+def get_saved_listings(search):
+    """Returns (listings, fetched_at) for a similar-cars search, or None."""
+    db = get_db()
+    with db.cursor() as cursor:
+        cursor.execute("SELECT listings, fetched_at FROM saved_listings WHERE search = %s", (search,))
+        row = cursor.fetchone()
+    return (row['listings'], row['fetched_at']) if row else None
+
+def save_listings(search, listings, fetched_at):
+    """Stores a similar-cars result, replacing any older one for the same search."""
+    db = get_db()
+    with db.cursor() as cursor:
+        cursor.execute("""
+            INSERT INTO saved_listings (search, listings, fetched_at)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (search) DO UPDATE SET listings = EXCLUDED.listings, fetched_at = EXCLUDED.fetched_at
+        """, (search, Json(listings), fetched_at))

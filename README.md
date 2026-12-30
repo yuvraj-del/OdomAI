@@ -14,6 +14,7 @@
 2. **Train:** XGBoost learns log-price from make, model, age, mileage, fuel and transmission. The data is split before target encoding, so no test prices leak into the features.
 3. **Serve:** a Flask API fills in the car from its VIN (using NHTSA's free service), validates the input and runs the model.
 4. **Show:** a React page displays the price, a rule-based confidence score, and how the seller's asking price compares. PostgreSQL keeps each visitor's history.
+5. **Compare:** similar cars for sale today, from [Auto.dev](https://auto.dev), appear next to the estimate and the asking price.
 
 **Prices are out of date.** The model learned from 2021 listings. On 528,884 cars listed in October 2026, its typical miss is 25%. Retraining on 10,000 recent listings cut that to 10% in testing, but that model is not deployed. [Read the study](research/README.md).
 
@@ -40,6 +41,8 @@ To enable saved history, create a `.env` file in the project root with a Postgre
 DATABASE_URL=postgresql://user:password@localhost:5432/odomai
 ```
 
+To show similar cars for sale, add a free [Auto.dev](https://www.auto.dev/pricing) API key as `AUTODEV_API_KEY`. Without it, the rest of the app works and that section stays hidden.
+
 
 Run the tests with `python -m unittest discover -s tests -v`.
 
@@ -58,7 +61,7 @@ Accuracy figures are for 20,000 held-out listings from 2021, not today's prices.
 | **Explained variance** | **R² = 0.82** |
 | **vs. a naive baseline** | Predicting each model's median price gives $6,432 MAE, so the model **cuts the error by 54%** |
 | **Stability** | 5-fold cross-validation, target encoder refit inside each fold: MAE **$2,942 ± 20**, R² 0.822 ± 0.004 |
-| **Tests** | 25 unit tests covering data cleaning, brand aliases, VIN lookup, the prediction endpoint and the confidence score |
+| **Tests** | 44 unit tests covering data cleaning, brand aliases, VIN lookup, live listings and their backups, the prediction endpoint and the confidence score |
 
 ---
 
@@ -156,6 +159,7 @@ Flask serves both the API and the static front end.
 | `GET /metadata` | Supported manufacturers, models, fuel types and transmissions (drives the UI dropdowns) |
 | `POST /predict` | Validate a car, return the price estimate and confidence, and save it to the visitor's history |
 | `GET /vin/<vin>` | Look up a car by VIN and match it to the supported models |
+| `GET /similar` | Used cars for sale now with a similar year and mileage, and their middle price |
 | `GET /cars` | The visitor's saved predictions, newest first |
 
 ```bash
@@ -177,6 +181,7 @@ curl -X POST https://odomai.onrender.com/predict \
 
 **Engineering details**
 - **VIN lookup**: calls NHTSA with an 8-second limit and keeps recent results in memory. If NHTSA is down, the form still works by hand. On 600 real VINs from 2022 or earlier, it matched about 80% to a supported model; most of the rest are cars OdomAI does not support.
+- **Live similar cars**: loaded alongside the estimate, so a slow listings service never delays the price. Results are saved in PostgreSQL and reused for a day, which protects the free plan's 1,000 calls a month. A timeout or server error is retried once. If Auto.dev still fails, the app shows the last saved result (up to 14 days old) with its date, and waits a minute before trying again.
 - **Asking-price check**: send an optional `asking_price` to get `asking_price_difference` (asking price minus estimate). The page shows the gap next to the model's typical 25% miss instead of calling a price fair or unfair.
 - **Strict validation** with clear 400 errors: required fields, integer year, mileage range, allowed fuel types and transmissions, and known manufacturer/model pairs. Inputs are limited to what the model can reasonably handle.
 - **Manufacturer aliasing**: `Mercedes Benz`, `mercedes-benz` and `mercedes` all resolve to the same brand.
@@ -219,7 +224,8 @@ A responsive React 18 single-page app (loaded from a CDN, no build step):
 
 - Dependent dropdowns (models filter by manufacturer), populated from the API.
 - Live inline validation of year and mileage, and a submit button that only enables when the form is valid (the server validates again).
-- An SVG **confidence gauge** with a needle and a color gradient, plus a price card.
+- A dashboard look: the header gauge climbs as the form is filled in, the price rolls up like an odometer, and the SVG **confidence gauge** sweeps into place. All of it is plain CSS, and it is switched off for visitors who ask for reduced motion.
+- Similar cars for sale as photo cards, with every price plotted on one line next to the estimate and the asking price.
 - A **My Cars** history tab with saved date, price and confidence.
 - Layout adapts to phones.
 
@@ -231,7 +237,7 @@ A responsive React 18 single-page app (loaded from a CDN, no build step):
 python -m unittest discover -s tests -v
 ```
 
-The suite covers the data-cleaning rules, that training and the app build features the same way, brand-alias normalization, VIN matching and what happens when NHTSA fails, the asking-price check, that `/predict` returns the model's estimate unadjusted, and the confidence score's behavior: it falls with age and mileage, is lower for cars newer than the data and for rare models, and always stays within its limits.
+The suite covers the data-cleaning rules, that training and the app build features the same way, brand-alias normalization, VIN matching and what happens when NHTSA fails, live listings (saved results, retries, fallbacks and malformed replies), the asking-price check, that `/predict` returns the model's estimate unadjusted, and the confidence score's behavior: it falls with age and mileage, is lower for cars newer than the data and for rare models, and always stays within its limits.
 
 ---
 
@@ -242,6 +248,7 @@ OdomAI/
 ├── backend/
 │   ├── app.py            # Flask API: validation, model inference, confidence
 │   ├── db.py             # PostgreSQL schema, migrations and queries
+│   ├── listings.py       # similar cars for sale, from Auto.dev
 │   └── vin.py            # NHTSA VIN lookup
 ├── frontend/
 │   └── index.html        # React single-page app
@@ -253,6 +260,7 @@ OdomAI/
 │   └── vehicles_clean.csv    # cleaned dataset (catalog for dropdowns and model counts)
 ├── tests/
 │   ├── test_app_logic.py
+│   ├── test_listings.py
 │   ├── test_training.py
 │   └── test_vin.py
 ├── research/

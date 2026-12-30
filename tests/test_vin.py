@@ -1,5 +1,6 @@
 import io
 import unittest
+from http.client import IncompleteRead
 from unittest import mock
 from backend import app as app_module
 from backend.vin import fetch_vin, read_fuel, read_transmission
@@ -48,7 +49,7 @@ class VinTests(unittest.TestCase):
         self.assertEqual(self.look_up(return_value={'Make': '', 'Model': None})[0].status_code, 404)
 
     def test_nhtsa_failure_is_reported_without_crashing(self):
-        for error in [TimeoutError(), ValueError(), KeyError('Results')]:
+        for error in [TimeoutError(), IncompleteRead(b''), ValueError()]:
             self.assertEqual(self.look_up(side_effect=error)[0].status_code, 502)
 
     def test_malformed_nhtsa_reply_is_reported_and_not_cached(self):

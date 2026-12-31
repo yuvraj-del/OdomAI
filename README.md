@@ -224,7 +224,7 @@ A responsive React 18 single-page app (loaded from a CDN, no build step):
 
 - Dependent dropdowns (models filter by manufacturer), populated from the API.
 - Live inline validation of year and mileage, and a submit button that only enables when the form is valid (the server validates again).
-- A dashboard look: the header gauge climbs as the form is filled in, the price rolls up like an odometer, and the SVG **confidence gauge** sweeps into place. All of it is plain CSS, and it is switched off for visitors who ask for reduced motion.
+- An instrument-panel look: a mechanical odometer in the header shows the miles as you type, the price rolls into place on the same drums, and the SVG **confidence gauge** needle sweeps up. All of it is plain CSS, and it is switched off for visitors who ask for reduced motion.
 - Similar cars for sale as photo cards, with every price plotted on one line next to the estimate and the asking price.
 - A **My Cars** history tab with saved date, price and confidence.
 - Layout adapts to phones.

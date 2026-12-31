@@ -4,63 +4,54 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OdomAI — Beyond the odometer. Know your car's true value.</title>
-  <meta name="description" content="OdomAI uses AI to predict the true market value of any used car. Enter your vehicle's details and get an instant price estimate." />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='18' fill='%23EEEDFE' stroke='%23534AB7' stroke-width='3'/%3E%3Cpath d='M20 20 L28 12' stroke='%23534AB7' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='20' cy='20' r='3' fill='%23534AB7'/%3E%3C/svg%3E" />
+  <title>OdomAI: price a used car by its miles, year and model</title>
+  <meta name="description" content="Estimate what a used car is worth from its make, model, year and miles, and compare it with the asking price." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='18' fill='%23141415' stroke='%23A1A1A6' stroke-width='3'/%3E%3Cpath d='M20 20 L28 12' stroke='%23F97316' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='20' cy='20' r='3' fill='%23F97316'/%3E%3C/svg%3E" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { margin: 0; background: #EEEDFE; }
+    html, body { margin: 0; background: #F4F4F5; }
     body { min-height: 100vh; }
     button, input, select { font-family: inherit; }
 
     /* Animations and hover states live here because inline styles cannot express them. */
-    :root { --spring: cubic-bezier(0.34, 1.45, 0.64, 1); --ease: cubic-bezier(0.22, 1, 0.36, 1); }
-    @keyframes rise { from { opacity: 0; transform: translateY(22px); } }
+    :root { --ease: cubic-bezier(0.22, 1, 0.36, 1); }
+    @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
     @keyframes sweep { from { transform: rotate(-90deg); } }
     @keyframes roll { from { transform: translateY(0); } }
-    @keyframes grow { from { transform: scaleX(0); } }
-    @keyframes pop { from { opacity: 0; transform: translate(-50%, -50%) scale(0); } }
-    @keyframes shimmer { to { background-position: -200% 0; } }
-    @keyframes sheen { 0%, 60% { transform: translateX(-120%); } 100% { transform: translateX(320%); } }
+    .rise { animation: rise 0.4s var(--ease) both; }
+    .dial-needle { transform-origin: 100px 100px; animation: sweep 0.9s var(--ease) both; }
 
-    .rise { animation: rise 0.7s var(--ease) both; }
-    .needle { transform-origin: 200px 200px; transition: transform 0.8s var(--spring); }
-    .tick { transition: stroke 0.35s ease; }
-    .dial-needle { transform-origin: 100px 100px; animation: sweep 1.4s var(--spring) 0.25s both; }
+    /* A mechanical odometer: each digit is a drum, shaded so it curves away at the top and bottom. */
+    .odometer { display: inline-flex; align-items: center; gap: 2px; padding: 4px; border-radius: 10px; background: #070708; box-shadow: inset 0 0 0 1px rgba(237, 237, 237, 0.14); line-height: 1.4; font-weight: 500; color: #EDEDED; }
+    .drum { position: relative; width: 0.84em; height: 1.4em; overflow: hidden; border-radius: 4px; background: #2C2C2F; text-align: center; }
+    .drum::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, 0.62), transparent 32%, transparent 68%, rgba(0, 0, 0, 0.62)); }
+    .strip { display: block; transition: transform 0.5s var(--ease); }
+    .strip > span { display: block; height: 1.4em; }
+    .roll { animation: roll 1.1s var(--ease) both; }
 
-    .digit { position: relative; display: inline-block; height: 1.1em; line-height: 1.1em; overflow: hidden; vertical-align: top; }
-    /* The hidden final digit sets the width, so a narrow 1 leaves no gap. */
-    .digit > i { visibility: hidden; font-style: normal; }
-    .digit > span { position: absolute; top: 0; left: 0; right: 0; text-align: center; animation: roll 1.3s var(--ease) both; }
-    .digit > span > span { display: block; height: 1.1em; line-height: 1.1em; }
-
-    .control { transition: border-color 0.2s, box-shadow 0.2s, background 0.2s; }
-    .control:hover:not(:disabled) { border-color: #534AB7 !important; }
-    .control:focus { outline: none; border-color: #534AB7 !important; background: #FFFFFF !important; box-shadow: 0 0 0 4px rgba(83, 74, 183, 0.18); }
+    .control { transition: border-color 0.15s, background-color 0.15s; }
+    .control:hover:not(:disabled) { border-color: #737373 !important; }
+    .control:focus { outline: 2px solid #C2410C; outline-offset: 1px; background: #FFFFFF !important; }
     .control:disabled { opacity: 0.55; }
 
-    .press { position: relative; overflow: hidden; transition: transform 0.2s var(--ease), box-shadow 0.25s, opacity 0.25s; }
-    .press:not(:disabled):hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(83, 74, 183, 0.32); }
-    .press:not(:disabled):active { transform: translateY(0) scale(0.985); }
+    .press { transition: background-color 0.15s, transform 0.15s var(--ease), opacity 0.15s; }
+    .press:not(:disabled):active { transform: scale(0.98); }
     .press:disabled { cursor: not-allowed !important; }
-    .sheen:not(:disabled)::after { content: ''; position: absolute; inset: 0; width: 35%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.28), transparent); animation: sheen 3.2s ease-in-out infinite; }
-    button:focus-visible, a:focus-visible { outline: 3px solid #AFA9EC; outline-offset: 3px; }
+    .primary:not(:disabled):hover { background: #9A3412 !important; }
+    .quiet:not(:disabled):hover { background: #E9E9EB !important; }
+    .tab:not([aria-current]):hover { color: #EDEDED !important; }
+    button:focus-visible, a:focus-visible { outline: 2px solid #C2410C; outline-offset: 2px; }
+    header button:focus-visible { outline-color: #F97316; }
 
-    .car { transition: transform 0.35s var(--ease), box-shadow 0.35s; }
-    a.car:hover { transform: translateY(-6px); box-shadow: 0 18px 36px rgba(15, 11, 38, 0.16); }
-    .car img { transition: transform 0.6s var(--ease); }
-    a.car:hover img { transform: scale(1.06); }
-
-    .track { transform-origin: left; animation: grow 0.9s var(--ease) both; }
-    .mark { position: absolute; top: 50%; transform: translate(-50%, -50%); animation: pop 0.5s var(--spring) both; }
-    .skeleton { background: linear-gradient(90deg, #E3E1FB 25%, #F4F3FF 50%, #E3E1FB 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 14px; }
-    .row { transition: background 0.2s; }
-    .row:hover { background: #F6F5FF; }
+    .car { transition: border-color 0.15s; }
+    a.car:hover { border-color: #737373 !important; }
+    .mark { position: absolute; top: 50%; transform: translate(-50%, -50%); }
+    .row { transition: background-color 0.15s; }
+    .row:hover { background: #F4F4F5; }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
-      .sheen::after { display: none; }
     }
   </style>
 
@@ -69,7 +60,7 @@
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
 </head>
   
 <body>
@@ -81,16 +72,22 @@
     const { useState, useEffect, useMemo, useCallback, useRef } = React;
 
     const COLORS = {
-      purple: '#534AB7',
-      dial: '#AFA9EC',
-      gaugeLight: '#EEEDFE',
-      night: '#0F0B26',
-      green: '#1D9E75',
-      red: '#C24B4B',
-      white: '#FFFFFF',
+      page: '#F4F4F5',
+      card: '#FFFFFF',
+      ink: '#171717',
+      inkSoft: '#525252',
+      inkMuted: '#6B6B70',
+      line: 'rgba(23, 23, 23, 0.1)',
+      panel: '#141415',
+      panelRaised: '#2C2C2F',
+      panelText: '#EDEDED',
+      panelSoft: '#A1A1A6',
+      needle: '#F97316', // on the dark panel
+      accent: '#C2410C', // the same orange, dark enough to read on white
+      red: '#B91C1C',
     };
 
-    const TAGLINE = "Beyond the odometer. Know your car's true value.";
+    const TAGLINE = 'Price a used car by its miles, year and model';
     const API_BASE = ['localhost', '127.0.0.1'].includes(window.location.hostname)
       ? ''
       : 'https://odomai.onrender.com';
@@ -141,29 +138,17 @@
       }).join(' ');
     }
 
-    function confidenceColor(pct) {
-      const t = Math.max(0, Math.min(100, pct)) / 100;
-      const hex = (c) => Math.round(c).toString(16).padStart(2, '0');
-      const from = { r: 0xc2, g: 0x4b, b: 0x4b };
-      const to = { r: 0x1d, g: 0x9e, b: 0x75 };
-      const r = from.r + (to.r - from.r) * t;
-      const g = from.g + (to.g - from.g) * t;
-      const b = from.b + (to.b - from.b) * t;
-      return `#${hex(r)}${hex(g)}${hex(b)}`;
-    }
-
-    function Logo({ variant = 'light', size = 28 }) {
-      const ink = variant === 'dark' ? COLORS.white : variant === 'brand' ? COLORS.purple : COLORS.night;
-      const needle = variant === 'dark' ? COLORS.dial : COLORS.purple;
+    function Logo({ onPanel = false, size = 28 }) {
+      const needle = onPanel ? COLORS.needle : COLORS.accent;
       return (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
-            <circle cx="20" cy="20" r="18" fill="none" stroke={COLORS.dial} strokeWidth="3" />
-            <path d="M20 20 L28 12" stroke={needle} strokeWidth="2.5" strokeLinecap="round" />
+            <circle cx="20" cy="20" r="18" fill="none" stroke={onPanel ? COLORS.panelSoft : COLORS.inkMuted} strokeWidth="3" />
+            <path d="M20 20 L28 12" stroke={needle} strokeWidth="3" strokeLinecap="round" />
             <circle cx="20" cy="20" r="3" fill={needle} />
           </svg>
-          <span style={{ fontFamily: "'Fraunces', Georgia, serif", fontWeight: 600, fontSize: size * 0.75, color: ink, letterSpacing: '-0.01em' }}>
-            Odom<span style={{ color: variant === 'dark' ? COLORS.dial : variant === 'brand' ? ink : COLORS.purple }}>AI</span>
+          <span style={{ fontWeight: 600, fontSize: size * 0.75, color: onPanel ? COLORS.panelText : COLORS.ink }}>
+            Odom<span style={{ color: needle }}>AI</span>
           </span>
         </div>
       );
@@ -171,86 +156,34 @@
 
     function ConfidenceDial({ pct }) {
       const clamped = Math.max(0, Math.min(100, pct));
-      const angle = -90 + (clamped / 100) * 180;
-      const color = confidenceColor(clamped);
-      const r = 80;
-      const cx = 100;
-      const cy = 100;
-      const describeArc = (startAngle, endAngle) => {
-        const toRad = (deg) => ((deg - 180) * Math.PI) / 180;
-        const start = { x: cx + r * Math.cos(toRad(startAngle)), y: cy + r * Math.sin(toRad(startAngle)) };
-        const end = { x: cx + r * Math.cos(toRad(endAngle)), y: cy + r * Math.sin(toRad(endAngle)) };
-        const largeArc = endAngle - startAngle > 180 ? 1 : 0;
-        return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 1 ${end.x} ${end.y}`;
-      };
-
       return (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-          <svg width="220" height="130" viewBox="0 0 200 115" role="img" aria-label={`${clamped}% confidence`}>
-            <defs>
-              <linearGradient id="odomai-gauge-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor={COLORS.red} />
-                <stop offset="50%" stopColor="#D9A441" />
-                <stop offset="100%" stopColor={COLORS.green} />
-              </linearGradient>
-            </defs>
-            <path d={describeArc(0, 180)} fill="none" stroke="#2A2450" strokeWidth="14" strokeLinecap="round" />
-            <path d={describeArc(0, 180)} fill="none" stroke="url(#odomai-gauge-grad)" strokeWidth="14" strokeLinecap="round" opacity="0.9" />
-            <g className="dial-needle" style={{ transform: `rotate(${angle}deg)` }}>
-              <circle cx={cx} cy={cy - r} r="7" fill={COLORS.white} stroke={color} strokeWidth="3" />
-              <polygon points={`${cx},${cy - r + 12} ${cx - 4},${cy} ${cx + 4},${cy}`} fill={COLORS.white} />
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <svg width="144" height="80" viewBox="0 0 200 111" aria-hidden="true">
+            {Array.from({ length: 11 }, (_, i) => (
+              <line key={i} x1="100" y1="12" x2="100" y2={i % 5 === 0 ? 30 : 24} stroke={COLORS.panelSoft} strokeWidth="3" transform={`rotate(${-90 + i * 18} 100 100)`} />
+            ))}
+            <g className="dial-needle" style={{ transform: `rotate(${-90 + clamped * 1.8}deg)` }}>
+              <polygon points="100,28 96,100 104,100" fill={COLORS.needle} />
             </g>
-            <circle cx={cx} cy={cy} r="7" fill={COLORS.white} />
+            <circle cx="100" cy="100" r="8" fill={COLORS.panelText} />
           </svg>
-          <div style={{ fontFamily: "'Fraunces', Georgia, serif", fontSize: 28, fontWeight: 600, color }}>
-            {clamped}%
-          </div>
-          <div style={{ fontSize: 12, letterSpacing: '0.02em', color: COLORS.white, opacity: 0.9, fontWeight: 500 }}>
-            Confidence Rating
-          </div>
+          <div style={{ fontSize: 20, lineHeight: '28px', fontWeight: 500, color: COLORS.panelText }}>{clamped}%</div>
+          <div style={{ fontSize: 14, lineHeight: '20px', color: COLORS.panelSoft }}>Confidence rating</div>
         </div>
       );
     }
 
-    // The dashboard gauge in the header. Its needle climbs as the form is filled in.
-    function DashGauge({ progress, width }) {
-      const ticks = 41;
+    // Digits roll on drums like a car's odometer. Hidden from screen readers, so give them the number separately.
+    function Odometer({ text, size, rollIn = false }) {
       return (
-        <svg width={width} viewBox="0 0 400 214" aria-hidden="true" style={{ display: 'block', maxWidth: '100%' }}>
-          {Array.from({ length: ticks }, (_, i) => {
-            const share = i / (ticks - 1);
-            const major = i % 10 === 0;
-            const lit = progress > 0 && share <= progress;
-            return (
-              <line key={i} className="tick" x1="200" y1={major ? 14 : 20} x2="200" y2={major ? 40 : 34}
-                transform={`rotate(${-90 + share * 180} 200 200)`} strokeWidth={major ? 5 : 3} strokeLinecap="round"
-                stroke={lit ? confidenceColor(share * 100) : '#3A3366'} style={{ transitionDelay: `${i * 9}ms` }} />
-            );
-          })}
-          <g className="needle" style={{ transform: `rotate(${-90 + progress * 180}deg)` }}>
-            <polygon points="200,52 194,200 206,200" fill={COLORS.white} />
-          </g>
-          <circle cx="200" cy="200" r="13" fill={COLORS.dial} />
-          <circle cx="200" cy="200" r="5" fill={COLORS.night} />
-        </svg>
-      );
-    }
-
-    // Digits roll up like an odometer. Screen readers get the plain number.
-    function RollingPrice({ value }) {
-      const text = formatCurrency(value);
-      return (
-        <span>
-          <span className="sr-only">{text}</span>
-          <span key={text} aria-hidden="true">
-            {[...text].map((char, i) => (/\d/.test(char) ? (
-              <span key={i} className="digit"><i>{char}</i>
-                <span style={{ transform: `translateY(-${Number(char) * 1.1}em)`, animationDelay: `${0.15 + i * 0.09}s` }}>
-                  {Array.from({ length: 10 }, (_, d) => <span key={d}>{d}</span>)}
-                </span>
+        <span className="odometer" aria-hidden="true" style={{ fontSize: size }}>
+          {[...text].map((char, i) => (/\d/.test(char) ? (
+            <span key={i} className="drum">
+              <span className={rollIn ? 'strip roll' : 'strip'} style={{ transform: `translateY(-${Number(char) * 10}%)`, animationDelay: `${i * 0.06}s` }}>
+                {Array.from({ length: 10 }, (_, d) => <span key={d}>{d}</span>)}
               </span>
-            ) : <span key={i} style={{ lineHeight: '1.1em' }}>{char}</span>))}
-          </span>
+            </span>
+          ) : <span key={i} style={{ padding: '0 2px' }}>{char}</span>))}
         </span>
       );
     }
@@ -261,25 +194,25 @@
       const span = Math.max(...all) - low || 1;
       const at = (price) => `${4 + ((price - low) / span) * 92}%`;
       const marks = [
-        typical && { name: 'Similar cars, middle price', price: typical, color: COLORS.green, shape: { borderRadius: 3, width: 6, height: 34 } },
-        { name: 'Our estimate', price: estimate, color: COLORS.purple, shape: { borderRadius: 3, width: 16, height: 16, rotate: '45deg' } },
-        asking && { name: 'Asking price', price: asking, color: COLORS.night, shape: { borderRadius: 3, width: 18, height: 18 } },
+        typical && { name: 'Similar cars, middle price', price: typical, shape: { width: 4, height: 28, borderRadius: 2, background: COLORS.ink } },
+        { name: 'Our estimate', price: estimate, shape: { width: 14, height: 14, borderRadius: 2, rotate: '45deg', background: COLORS.accent } },
+        asking && { name: 'Asking price', price: asking, shape: { width: 14, height: 14, borderRadius: 2, background: COLORS.card, border: `3px solid ${COLORS.ink}` } },
       ].filter(Boolean);
       return (
-        <div style={{ margin: '22px 0 26px' }}>
+        <div style={{ margin: '16px 0 24px' }}>
           <div aria-hidden="true" style={styles.lineBox}>
-            <div className="track" style={styles.lineTrack} />
-            {prices.map((price, i) => <span key={i} className="mark" style={{ left: at(price), animationDelay: `${0.4 + i * 0.04}s` }}><span style={styles.lineDot} /></span>)}
-            {marks.map((m, i) => <span key={m.name} className="mark" style={{ left: at(m.price), animationDelay: `${1 + i * 0.15}s` }}><span style={{ display: 'block', background: m.color, border: `2px solid ${COLORS.white}`, boxSizing: 'content-box', ...m.shape }} /></span>)}
+            <div style={styles.lineTrack} />
+            {prices.map((price, i) => <span key={i} className="mark" style={{ left: at(price) }}><span style={styles.lineDot} /></span>)}
+            {marks.map((m) => <span key={m.name} className="mark" style={{ left: at(m.price) }}><span style={{ display: 'block', ...m.shape }} /></span>)}
           </div>
           <ul style={styles.legend}>
             {marks.map((m) => (
               <li key={m.name} style={styles.legendItem}>
-                <span aria-hidden="true" style={{ display: 'inline-block', background: m.color, ...m.shape, width: m.shape.width * 0.65, height: m.shape.height * 0.5 }} />
-                {m.name} <strong>{formatCurrency(m.price)}</strong>
+                <span aria-hidden="true" style={{ ...m.shape, height: Math.min(m.shape.height, 16) }} />
+                {m.name} <span style={styles.strong}>{formatCurrency(m.price)}</span>
               </li>
             ))}
-            <li style={styles.legendItem}><span aria-hidden="true" style={{ ...styles.lineDot, display: 'inline-block' }} /> Each car for sale</li>
+            <li style={styles.legendItem}><span aria-hidden="true" style={styles.lineDot} /> Each car for sale</li>
           </ul>
         </div>
       );
@@ -289,7 +222,7 @@
       const [photoFailed, setPhotoFailed] = useState(false);
       const Tag = car.url ? 'a' : 'div';
       return (
-        <li className="rise" style={{ listStyle: 'none', animationDelay: `${0.15 + index * 0.08}s` }}>
+        <li className="rise" style={{ listStyle: 'none', animationDelay: `${index * 0.05}s` }}>
           <Tag className="car" style={styles.car} {...(car.url && { href: car.url, target: '_blank', rel: 'noopener noreferrer' })}>
             <div style={styles.carPhoto}>
               {car.photo && !photoFailed
@@ -301,7 +234,9 @@
               <span style={styles.carTitle}>{car.title}{car.trim ? ` ${car.trim}` : ''}</span>
               <span style={styles.carMeta}>{formatMiles(car.miles)} mi{car.place ? ` · ${car.place}` : ''}</span>
               {car.dealer && <span style={styles.carMeta}>{car.dealer}</span>}
-              {car.url && <span style={styles.carLink}>View listing<span className="sr-only"> (opens in a new tab)</span> ↗</span>}
+              {car.url && <span style={styles.carLink}>View listing<span className="sr-only"> (opens in a new tab)</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 7h10v10M7 17 17 7" /></svg>
+              </span>}
             </div>
           </Tag>
         </li>
@@ -312,12 +247,12 @@
     const MIN_FOR_TYPICAL = 3;
 
     function SimilarCars({ similar, result, isMobile }) {
-      const cardStyle = { ...styles.card, ...(isMobile ? { padding: 18 } : {}) };
+      const cardStyle = { ...styles.card, ...(isMobile ? { padding: 20 } : {}) };
       if (similar.loading) {
         return (
           <section className="rise" style={cardStyle} aria-busy="true">
             <h2 style={styles.cardTitle}>Finding similar cars for sale…</h2>
-            <div style={styles.carGrid}>{[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 230 }} />)}</div>
+            <div style={styles.carGrid}>{[0, 1, 2].map((i) => <div key={i} style={styles.carWaiting} />)}</div>
           </section>
         );
       }
@@ -330,7 +265,7 @@
       return (
         <section className="rise" style={cardStyle}>
           <div style={styles.similarHeader}>
-            <h2 style={{ ...styles.cardTitle, margin: 0, fontSize: isMobile ? 21 : 26 }}>
+            <h2 style={{ ...styles.cardTitle, margin: 0 }}>
               {similar.count === 0 ? 'No similar cars for sale right now' : typical ? `Similar cars ask about ${formatCurrency(typical)}` : 'Similar cars for sale'}
             </h2>
             <a href="https://auto.dev" style={{ display: 'inline-flex' }}><img src="https://auto.dev/badge/powered-by-light.svg" alt="Powered by Auto.dev" height="20" /></a>
@@ -339,7 +274,7 @@
             <p style={styles.similarGap}>
               {percent === 0
                 ? "This seller's price is about the same."
-                : <>This seller's {formatCurrency(result.asking_price)} is <strong>{formatCurrency(Math.abs(gap))} ({percent}%) {gap > 0 ? 'more' : 'less'}</strong>.</>}
+                : <>This seller's {formatCurrency(result.asking_price)} is <span style={styles.strong}>{formatCurrency(Math.abs(gap))} ({percent}%) {gap > 0 ? 'more' : 'less'}</span>.</>}
             </p>
           )}
           <p style={{ ...styles.mutedText, marginTop: 8 }}>
@@ -597,39 +532,40 @@
         }
       }, [canSubmit, manufacturer, model, fuel, transmission, year, miles, askingPrice, metadata.liveListings]);
 
-      const filled = [manufacturer, model, fuel, transmission, year !== '' && !yearError, miles !== '' && !milesError].filter(Boolean).length;
-
       return (
         <div style={{ ...styles.page, ...(isMobile ? { paddingBottom: 20 } : {}) }}>
-          <header style={styles.hero}>
-            <div style={{ ...styles.heroInner, ...(isMobile ? { padding: '20px 16px 0' } : {}) }}>
-              <div style={{ ...styles.headerTop, ...(isMobile ? { flexDirection: 'column', alignItems: 'stretch', gap: 14 } : {}) }}>
-                <Logo variant="dark" size={isMobile ? 26 : 32} />
-                <nav style={{ ...styles.nav, ...(isMobile ? { width: '100%' } : {}) }}>
-                  {[['predict', 'Predict'], ['history', 'My Cars']].map(([view, name]) => (
-                    <button key={view} aria-current={currentView === view ? 'page' : undefined} style={{ ...(currentView === view ? styles.navActive : styles.navButton), ...(isMobile ? { flex: 1 } : {}) }} onClick={() => setCurrentView(view)}>{name}</button>
+          <header style={styles.panel}>
+            <div style={{ ...styles.panelInner, ...(isMobile ? { padding: '16px 16px 24px' } : {}) }}>
+              <div style={styles.headerTop}>
+                <Logo onPanel size={isMobile ? 24 : 28} />
+                <nav style={styles.nav}>
+                  {[['predict', 'Predict'], ['history', 'My cars']].map(([view, name]) => (
+                    <button key={view} className="tab" aria-current={currentView === view ? 'page' : undefined} style={currentView === view ? styles.navActive : styles.navButton} onClick={() => setCurrentView(view)}>{name}</button>
                   ))}
                 </nav>
               </div>
-              <div style={{ ...styles.heroRow, ...(isMobile ? { flexDirection: 'column', gap: 18, paddingTop: 22 } : {}) }}>
-                <h1 className="rise" style={{ ...styles.tagline, ...(isMobile ? { fontSize: 32, textAlign: 'center' } : {}) }}>{TAGLINE}</h1>
-                <div className="rise" style={{ animationDelay: '0.12s', flexShrink: 0 }}><DashGauge progress={filled / 6} width={isMobile ? 240 : 340} /></div>
+              <div style={{ ...styles.panelRow, ...(isMobile ? { flexDirection: 'column', alignItems: 'flex-start', gap: 20, paddingTop: 24 } : {}) }}>
+                <h1 style={{ ...styles.tagline, ...(isMobile ? { fontSize: 32 } : {}) }}>{TAGLINE}</h1>
+                <div style={styles.milesReadout}>
+                  <Odometer text={String(miles).padStart(6, '0')} size={isMobile ? 28 : 36} />
+                  <span aria-hidden="true">mi</span>
+                </div>
               </div>
             </div>
           </header>
 
-          <main style={{ ...styles.main, position: 'relative', ...(isMobile ? { padding: '0 16px 20px' } : {}) }}>
+          <main style={{ ...styles.main, ...(isMobile ? { padding: 16 } : {}) }}>
             {currentView === 'predict' ? (
               <>
-                <section className="rise" style={{ ...styles.card, animationDelay: '0.2s', ...(isMobile ? { padding: 18 } : {}) }}>
-                  <h2 style={{ ...styles.cardTitle, ...(isMobile ? { fontSize: 18 } : {}) }}>Take a reading</h2>
+                <section className="rise" style={{ ...styles.card, ...(isMobile ? { padding: 20 } : {}) }}>
+                  <h2 style={styles.cardTitle}>Take a reading</h2>
 
                   <form style={styles.vinForm} onSubmit={lookUpVin}>
                     <label style={{ ...styles.field, flex: 1, minWidth: 0 }}>
                       <span style={styles.label}>VIN (optional, fills in the car)</span>
                       <input className="control" style={{ ...styles.input, width: '100%' }} type="text" value={vin} maxLength={17} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="17 characters" onChange={(e) => setVin(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
                     </label>
-                    <button type="submit" className="press" style={{ ...styles.vinButton, opacity: vin.length === 17 && !vinLoading ? 1 : 0.5 }} disabled={vin.length !== 17 || vinLoading || loadingMetadata}>
+                    <button type="submit" className="press quiet" style={{ ...styles.vinButton, opacity: vin.length === 17 && !vinLoading ? 1 : 0.5 }} disabled={vin.length !== 17 || vinLoading || loadingMetadata}>
                       {vinLoading ? 'Looking up…' : 'Look up'}
                     </button>
                   </form>
@@ -654,7 +590,7 @@
                     </label>
 
                     <label style={styles.field}>
-                      <span style={styles.label}>Fuel Type</span>
+                      <span style={styles.label}>Fuel type</span>
                       <select className="control" style={styles.select} value={fuel} onChange={(e) => setFuel(e.target.value)} disabled={metadata.fuelTypes.length === 0}>
                         <option value="">Select fuel type</option>
                         {metadata.fuelTypes.map((f) => <option key={f} value={f}>{f.charAt(0).toUpperCase() + f.slice(1)}</option>)}
@@ -681,26 +617,28 @@
                       {milesError && <span style={styles.errorText}>{milesError}</span>}
                     </label>
 
-                    <label style={{ ...styles.field, gridColumn: '1 / -1' }}>
+                    <label style={styles.field}>
                       <span style={styles.label}>Asking price in dollars (optional)</span>
                       <input className="control" style={{ ...styles.input, ...(askingPriceError ? styles.inputError : {}) }} type="number" inputMode="decimal" step="any" value={askingPrice} placeholder="e.g. 18500" onChange={(e) => setAskingPrice(e.target.value)} />
                       {askingPriceError && <span style={styles.errorText}>{askingPriceError}</span>}
                     </label>
+
+                    <button type="button" className="press primary" style={{ ...styles.button, ...(isMobile ? { marginTop: 4 } : { gridColumn: 'span 2' }), opacity: canSubmit ? 1 : 0.5 }} onClick={calculate} disabled={!canSubmit}>
+                      {submitting ? 'Calculating…' : 'Calculate price'}
+                    </button>
                   </fieldset>
 
                   {metadataError && <p style={styles.warnText}>Couldn't load makes and models ({metadataError}). Refresh the page to try again.</p>}
-                  <button className="press sheen" style={{ ...styles.button, opacity: canSubmit ? 1 : 0.5 }} onClick={calculate} disabled={!canSubmit}>
-                    {submitting ? 'Reading the gauges…' : 'Calculate price'}
-                  </button>
-                  {apiError && <p style={styles.errorText}>{apiError}</p>}
+                  {apiError && <p style={styles.warnText}>{apiError}</p>}
                 </section>
 
                 {result && (
-                  <section ref={resultRef} className="rise" style={{ ...styles.resultCard, ...(isMobile ? { padding: 18, justifyContent: 'center' } : {}) }}>
+                  <section ref={resultRef} className="rise" style={{ ...styles.resultCard, ...(isMobile ? { padding: 20 } : {}) }}>
                     <div style={styles.priceBlock}>
                       <span style={styles.priceLabel}>Estimated value</span>
-                      <span style={{ ...styles.price, ...(isMobile ? { fontSize: 44 } : {}) }}><RollingPrice value={result.price} /></span>
-                      <span style={styles.priceSub}>{result.year} {prettyName(result.manufacturer)} {prettyName(result.model)} · {formatMiles(result.odometer)} mi · {result.fuel} · {result.transmission}</span>
+                      <span className="sr-only">{formatCurrency(result.price)}</span>
+                      <Odometer key={result.timestamp} text={formatCurrency(result.price)} size={isMobile ? 40 : 64} rollIn />
+                      <span style={styles.priceLabel}>{result.year} {prettyName(result.manufacturer)} {prettyName(result.model)} · {formatMiles(result.odometer)} mi · {result.fuel} · {result.transmission}</span>
                     </div>
                     <ConfidenceDial pct={result.confidence} />
                     {typeof result.difference === 'number' && (
@@ -712,35 +650,35 @@
                 {result && similar && <SimilarCars similar={similar} result={result} isMobile={isMobile} />}
               </>
             ) : (
-              <section className="rise" style={{ ...styles.historyCard, ...(isMobile ? { padding: 16 } : {}) }}>
+              <section className="rise" style={{ ...styles.card, ...(isMobile ? { padding: 20 } : {}) }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12 }}>
-                  <h2 style={{ ...styles.cardTitle, margin: 0 }}>My Cars</h2>
-                  <button style={styles.refreshButton} onClick={fetchHistory} disabled={loadingHistory}>{loadingHistory ? 'Refreshing...' : 'Refresh'}</button>
+                  <h2 style={{ ...styles.cardTitle, margin: 0 }}>My cars</h2>
+                  <button className="press quiet" style={styles.refreshButton} onClick={fetchHistory} disabled={loadingHistory}>{loadingHistory ? 'Refreshing…' : 'Refresh'}</button>
                 </div>
                 {readingHistory.length === 0 ? (
-                  <p style={styles.mutedText}>{loadingHistory ? 'Loading your history...' : 'No saved cars yet. Take a reading to start tracking!'}</p>
+                  <p style={styles.mutedText}>{loadingHistory ? 'Loading your cars…' : 'No saved cars yet. Calculate a price and the car will show up here.'}</p>
                 ) : (
                   <div style={styles.historyTableWrap}>
                     <table style={styles.historyTable}>
                       <thead>
                         <tr>
                           <th style={styles.th}>Vehicle</th>
-                          <th style={styles.th}>Year</th>
-                          <th style={styles.th}>Miles</th>
-                          <th style={styles.th}>Price</th>
-                          <th style={styles.th}>Confidence</th>
-                          <th style={styles.th}>Saved</th>
+                          <th style={styles.thNumber}>Year</th>
+                          <th style={styles.thNumber}>Miles</th>
+                          <th style={styles.thNumber}>Price</th>
+                          <th style={styles.thNumber}>Confidence</th>
+                          <th style={styles.thNumber}>Saved</th>
                         </tr>
                       </thead>
                       <tbody>
                         {readingHistory.map((r) => (
                           <tr key={r.id} className="row">
                             <td style={styles.td}>{prettyName(r.manufacturer)} {prettyName(r.model)}</td>
-                            <td style={styles.td}>{r.year}</td>
-                            <td style={styles.td}>{formatMiles(r.odometer)}</td>
-                            <td style={styles.td}>{formatCurrency(r.price)}</td>
-                            <td style={{ ...styles.td, color: confidenceColor(r.confidence), fontWeight: 600 }}>{r.confidence}%</td>
-                            <td style={styles.td}>{formatDate(r.createdAt)}</td>
+                            <td style={styles.tdNumber}>{r.year}</td>
+                            <td style={styles.tdNumber}>{formatMiles(r.odometer)}</td>
+                            <td style={styles.tdNumber}>{formatCurrency(r.price)}</td>
+                            <td style={styles.tdNumber}>{r.confidence}%</td>
+                            <td style={styles.tdNumber}>{formatDate(r.createdAt)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -752,124 +690,88 @@
           </main>
 
           <footer style={{ ...styles.footer, ...(isMobile ? { padding: '16px 16px 24px' } : {}) }}>
-            <Logo variant="light" size={18} />
-            <span style={styles.footerText}>Gauges, not guesswork.</span>
+            <Logo size={20} />
+            <span style={styles.footerText}>Gauges, not guesswork</span>
           </footer>
         </div>
       );
     }
 
+    const control = { height: 44, width: '100%', padding: '0 12px', borderRadius: 8, border: '1px solid rgba(23, 23, 23, 0.2)', background: COLORS.page, fontSize: 16, color: COLORS.ink };
+    const tab = { height: 36, padding: '0 16px', borderRadius: 6, border: 'none', background: 'transparent', color: COLORS.panelSoft, fontSize: 15, fontWeight: 500, cursor: 'pointer' };
+    const secondaryButton = { padding: '0 16px', borderRadius: 8, border: '1px solid rgba(23, 23, 23, 0.2)', background: COLORS.card, color: COLORS.ink, fontSize: 15, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap' };
+    const cell = { padding: '12px 8px', borderBottom: `1px solid ${COLORS.line}`, textAlign: 'left', whiteSpace: 'nowrap' };
+
     const styles = {
       page: {
         minHeight: '100vh',
-        background: COLORS.gaugeLight,
-        color: COLORS.night,
-        fontFamily: "'Inter', system-ui, sans-serif",
+        background: COLORS.page,
+        color: COLORS.ink,
+        fontFamily: "'Barlow', system-ui, sans-serif",
+        fontVariantNumeric: 'tabular-nums',
         display: 'flex',
         flexDirection: 'column',
       },
-      hero: {
-        background: 'radial-gradient(900px 420px at 78% 110%, #3B3385 0%, rgba(59, 51, 133, 0) 70%), #0F0B26',
-        paddingBottom: 76,
-      },
-      heroInner: { maxWidth: 920, margin: '0 auto', padding: '28px 24px 0', width: '100%' },
-      heroRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 32, paddingTop: 34 },
-      headerTop: {
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        width: '100%',
-      },
-      nav: { display: 'flex', gap: 4, background: 'rgba(255, 255, 255, 0.08)', padding: 4, borderRadius: 22 },
-      navButton: { padding: '9px 18px', borderRadius: 18, border: 'none', background: 'transparent', color: '#CFCBF5', fontSize: 14, fontWeight: 500, cursor: 'pointer' },
-      navActive: { padding: '9px 18px', borderRadius: 18, border: 'none', background: COLORS.white, color: COLORS.night, fontSize: 14, fontWeight: 600, cursor: 'default' },
-      tagline: { fontFamily: "'Fraunces', Georgia, serif", fontSize: 44, fontWeight: 600, lineHeight: 1.12, letterSpacing: '-0.02em', color: COLORS.white, textWrap: 'balance' },
-      main: {
-        flex: 1,
-        maxWidth: 920,
-        margin: '-48px auto 0',
-        width: '100%',
-        padding: '0 24px 48px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 20,
-        boxSizing: 'border-box',
-      },
-      card: {
-        background: COLORS.white,
-        borderRadius: 20,
-        padding: 28,
-        boxShadow: '0 20px 50px rgba(15, 11, 38, 0.10)',
-      },
-      cardTitle: {
-        margin: '0 0 16px',
-        fontFamily: "'Fraunces', Georgia, serif",
-        fontSize: 24,
-        fontWeight: 600,
-      },
-      formGrid: {
-        border: 'none',
-        minWidth: 0,
-        display: 'grid',
-        gridTemplateColumns: '1fr 1fr',
-        gap: 16,
-      },
-      field: { display: 'flex', flexDirection: 'column', gap: 6 },
-      label: { fontSize: 13, color: COLORS.night, opacity: 0.7 },
-      select: { padding: '10px 12px', borderRadius: 10, border: `1px solid ${COLORS.dial}66`, background: COLORS.gaugeLight, fontSize: 15, color: COLORS.night },
-      input: { padding: '10px 12px', borderRadius: 10, border: `1px solid ${COLORS.dial}66`, background: COLORS.gaugeLight, fontSize: 15, color: COLORS.night },
+      panel: { background: COLORS.panel },
+      panelInner: { maxWidth: 1040, margin: '0 auto', padding: '20px 24px 36px', width: '100%' },
+      headerTop: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
+      panelRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 32, paddingTop: 36 },
+      nav: { display: 'flex', gap: 4 },
+      navButton: tab,
+      navActive: { ...tab, background: COLORS.panelRaised, color: COLORS.panelText, cursor: 'default' },
+      tagline: { fontSize: 40, fontWeight: 500, lineHeight: 1.1, letterSpacing: '-0.01em', color: COLORS.panelText, maxWidth: 480, textWrap: 'balance' },
+      milesReadout: { display: 'flex', alignItems: 'baseline', gap: 8, color: COLORS.panelSoft, fontSize: 16 },
+      main: { flex: 1, maxWidth: 1040, margin: '0 auto', width: '100%', padding: 24, display: 'flex', flexDirection: 'column', gap: 16 },
+      card: { background: COLORS.card, borderRadius: 12, padding: 24, border: `1px solid ${COLORS.line}` },
+      cardTitle: { margin: '0 0 16px', fontSize: 24, lineHeight: '32px', fontWeight: 500 },
+      formGrid: { border: 'none', minWidth: 0, display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 16, alignItems: 'start' },
+      field: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 },
+      label: { fontSize: 14, lineHeight: '20px', color: COLORS.inkSoft },
+      select: { ...control, padding: '0 8px' }, // browsers indent select text by about 4px
+      input: control,
       inputError: { border: `1px solid ${COLORS.red}` },
-      errorText: { color: COLORS.red, fontSize: 12 },
-      warnText: { color: COLORS.red, fontSize: 13, marginTop: 12 },
-      mutedText: { color: COLORS.night, opacity: 0.6, fontSize: 14 },
-      button: { marginTop: 20, width: '100%', padding: '14px 20px', borderRadius: 12, border: 'none', background: COLORS.purple, color: COLORS.white, fontSize: 16, fontWeight: 600, cursor: 'pointer' },
-      resultCard: {
-        background: 'radial-gradient(620px 300px at 85% 0%, #2C2560 0%, rgba(44, 37, 96, 0) 70%), #0F0B26',
-        borderRadius: 20,
-        padding: 32,
-        scrollMarginTop: 16,
-        boxShadow: '0 24px 60px rgba(15, 11, 38, 0.28)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: 20,
-      },
-      priceBlock: { display: 'flex', flexDirection: 'column', gap: 4 },
-      priceLabel: { color: COLORS.dial, fontSize: 13 },
-      price: { fontFamily: "'Fraunces', Georgia, serif", fontSize: 60, fontWeight: 700, color: COLORS.white, lineHeight: 1.1, letterSpacing: '-0.02em' },
-      priceSub: { color: COLORS.dial, fontSize: 14 },
+      errorText: { color: COLORS.red, fontSize: 14, lineHeight: '20px' },
+      warnText: { color: COLORS.red, fontSize: 14, lineHeight: '20px', marginTop: 12 },
+      mutedText: { color: COLORS.inkMuted, fontSize: 15, lineHeight: '24px' },
+      strong: { color: COLORS.ink, fontWeight: 600 },
+      // The top margin matches a label, so the button lines up with the input beside it.
+      button: { marginTop: 24, height: 44, borderRadius: 8, border: 'none', background: COLORS.accent, color: COLORS.card, fontSize: 16, fontWeight: 600, cursor: 'pointer' },
+      resultCard: { background: COLORS.panel, borderRadius: 12, padding: 24, scrollMarginTop: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 24 },
+      priceBlock: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 },
+      priceLabel: { color: COLORS.panelSoft, fontSize: 15, lineHeight: '24px' },
       vinForm: { display: 'flex', alignItems: 'flex-end', gap: 12 },
-      vinButton: { whiteSpace: 'nowrap', padding: '10px 18px', borderRadius: 10, border: `1px solid ${COLORS.purple}`, background: COLORS.white, color: COLORS.purple, fontSize: 15, fontWeight: 600, cursor: 'pointer' },
-      vinMessage: { margin: '8px 0 16px', fontSize: 13, lineHeight: 1.5 },
-      askingCheck: { width: '100%', borderTop: `1px solid ${COLORS.dial}55`, paddingTop: 16 },
-      askingHeadline: { color: COLORS.white, fontSize: 17, fontWeight: 600, lineHeight: 1.4 },
-      askingNote: { color: COLORS.dial, fontSize: 14, lineHeight: 1.5, marginTop: 6 },
+      vinButton: { ...secondaryButton, height: 44 },
+      vinMessage: { margin: '8px 0 16px', fontSize: 14, lineHeight: '20px' },
+      askingCheck: { width: '100%', borderTop: '1px solid rgba(237, 237, 237, 0.14)', paddingTop: 16 },
+      askingHeadline: { color: COLORS.panelText, fontSize: 18, fontWeight: 500, lineHeight: '24px' },
+      askingNote: { color: COLORS.panelSoft, fontSize: 15, lineHeight: '24px', marginTop: 4 },
       similarHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 },
-      similarGap: { fontSize: 18, lineHeight: 1.45, marginTop: 10 },
+      similarGap: { fontSize: 18, lineHeight: '28px', marginTop: 8, color: COLORS.inkSoft },
       lineBox: { position: 'relative', height: 48 },
-      lineTrack: { position: 'absolute', left: 0, right: 0, top: 21, height: 6, borderRadius: 3, background: '#DAD7F8' },
-      lineDot: { display: 'block', width: 12, height: 12, borderRadius: '50%', background: COLORS.dial, opacity: 0.85 },
-      legend: { display: 'flex', flexWrap: 'wrap', gap: '8px 22px', marginTop: 8, listStyle: 'none', fontSize: 14 },
+      lineTrack: { position: 'absolute', left: 0, right: 0, top: 23, height: 2, background: '#D4D4D8' },
+      lineDot: { display: 'block', width: 10, height: 10, borderRadius: '50%', background: '#A1A1A6' },
+      legend: { display: 'flex', flexWrap: 'wrap', gap: '8px 24px', marginTop: 8, listStyle: 'none', fontSize: 14, lineHeight: '20px', color: COLORS.inkSoft },
       legendItem: { display: 'inline-flex', alignItems: 'center', gap: 8 },
-      carGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(240px, 100%), 1fr))', gap: 18 },
-      car: { display: 'block', height: '100%', borderRadius: 14, overflow: 'hidden', background: '#F6F5FF', color: COLORS.night, textDecoration: 'none' },
-      carPhoto: { aspectRatio: '16 / 10', overflow: 'hidden', background: 'linear-gradient(135deg, #DAD7F8, #B9B3EF)', display: 'flex', alignItems: 'center', justifyContent: 'center' },
+      carGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(240px, 100%), 1fr))', gap: 16 },
+      car: { display: 'block', height: '100%', borderRadius: 8, border: `1px solid ${COLORS.line}`, overflow: 'hidden', background: COLORS.card, color: COLORS.ink, textDecoration: 'none' },
+      carWaiting: { height: 280, borderRadius: 8, background: COLORS.page },
+      carPhoto: { aspectRatio: '16 / 10', overflow: 'hidden', background: '#E9E9EB', display: 'flex', alignItems: 'center', justifyContent: 'center' },
       carImage: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
-      carNoPhoto: { fontSize: 13, color: COLORS.night, opacity: 0.75 },
-      carBody: { padding: '14px 16px 16px', display: 'flex', flexDirection: 'column', gap: 4 },
-      carPrice: { fontFamily: "'Fraunces', Georgia, serif", fontSize: 24, fontWeight: 600 },
-      carTitle: { fontSize: 15, fontWeight: 600, lineHeight: 1.35 },
-      carMeta: { fontSize: 13, color: '#544F70' },
-      carLink: { fontSize: 14, fontWeight: 600, color: COLORS.purple, marginTop: 6 },
-      historyCard: { background: COLORS.white, borderRadius: 20, padding: 28, boxShadow: '0 20px 50px rgba(15, 11, 38, 0.10)' },
+      carNoPhoto: { fontSize: 14, color: COLORS.inkSoft },
+      carBody: { padding: 16, display: 'flex', flexDirection: 'column', gap: 4 },
+      carPrice: { fontSize: 24, lineHeight: '28px', fontWeight: 500 },
+      carTitle: { fontSize: 16, lineHeight: '24px', fontWeight: 500 },
+      carMeta: { fontSize: 14, lineHeight: '20px', color: COLORS.inkSoft },
+      carLink: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 14, lineHeight: '20px', fontWeight: 500, color: COLORS.accent, marginTop: 8 },
       historyTableWrap: { overflowX: 'auto' },
-      refreshButton: { padding: '6px 12px', borderRadius: 8, border: `1px solid ${COLORS.dial}`, background: COLORS.white, color: COLORS.night, fontSize: 13, fontWeight: 500, cursor: 'pointer' },
-      historyTable: { width: '100%', borderCollapse: 'collapse', fontSize: 14 },
-      th: { textAlign: 'left', padding: '8px 10px', color: COLORS.night, opacity: 0.6, fontWeight: 500, borderBottom: `1px solid ${COLORS.dial}55` },
-      td: { padding: '10px 10px', borderBottom: `1px solid ${COLORS.dial}33` },
-      footer: { padding: '20px 24px 32px', maxWidth: 920, margin: '0 auto', width: '100%', display: 'flex', alignItems: 'center', gap: 10, boxSizing: 'border-box' },
-      footerText: { fontSize: 13, opacity: 0.55 },
+      refreshButton: { ...secondaryButton, height: 36 },
+      historyTable: { width: '100%', borderCollapse: 'collapse', fontSize: 15, lineHeight: '20px' },
+      th: { ...cell, color: COLORS.inkMuted, fontWeight: 400 },
+      thNumber: { ...cell, color: COLORS.inkMuted, fontWeight: 400, textAlign: 'right' },
+      td: cell,
+      tdNumber: { ...cell, textAlign: 'right' },
+      footer: { padding: '16px 24px 32px', maxWidth: 1040, margin: '0 auto', width: '100%', display: 'flex', alignItems: 'center', gap: 12 },
+      footerText: { fontSize: 14, color: COLORS.inkMuted },
     };
 
     const root = ReactDOM.createRoot(document.getElementById('root'));
